@@ -52,9 +52,26 @@ def remove_product_image(image_url: str | None) -> None:
     if image_path.parent == PRODUCT_IMAGE_DIR:
         image_path.unlink(missing_ok=True)
 
+# app.add_middleware(
+#     CORSMiddleware,
+#     allow_origins=["http://localhost:5173"],
+#     allow_credentials=True,
+#     allow_methods=["*"],
+#     allow_headers=["*"],
+# )
+allowed_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173"
+]
+
+frontend_url = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+
+if frontend_url:
+    allowed_origins.append(frontend_url)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -145,8 +162,12 @@ def root():
 # GET ALL USERS
 # --------------------------------------------------
 
+# @app.get("/users")
+# def get_users():
 @app.get("/users")
-def get_users():
+def get_users(
+    current_user: User = Depends(require_role("admin"))
+ ):
 
     with SessionLocal() as session:
 

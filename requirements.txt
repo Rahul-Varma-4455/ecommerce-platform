@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+sqlalchemy
+psycopg[binary]
+python-dotenv
+PyJWT
+pwdlib[argon2]
+razorpay
+alembic
+python-multipart
+email-validator
