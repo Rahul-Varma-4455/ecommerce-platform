@@ -1,5 +1,10 @@
 const API_BASE_URL = 'http://127.0.0.1:8000'
 
+export function getProductImageUrl(imageUrl) {
+  if (!imageUrl) return ''
+  return imageUrl.startsWith('http') ? imageUrl : `${API_BASE_URL}${imageUrl}`
+}
+
 export async function loginUser(email, password) {
   const response = await fetch(`${API_BASE_URL}/login`, {
     method: 'POST',
@@ -256,6 +261,42 @@ export async function createProduct(productData) {
     throw new Error(data.detail || 'Failed to create product')
   }
 
+  return data
+}
+
+export async function uploadProductImage(productId, imageFile) {
+  const token = localStorage.getItem('access_token')
+  const formData = new FormData()
+  formData.append('image', imageFile)
+
+  const response = await fetch(
+    `${API_BASE_URL}/seller/products/${productId}/image`,
+    {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    }
+  )
+  const data = await response.json()
+  if (!response.ok) {
+    throw new Error(data.detail || 'Failed to upload product image')
+  }
+  return data
+}
+
+export async function deleteProductImage(productId) {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(
+    `${API_BASE_URL}/seller/products/${productId}/image`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  )
+  const data = await response.json()
+  if (!response.ok) {
+    throw new Error(data.detail || 'Failed to remove product image')
+  }
   return data
 }
 

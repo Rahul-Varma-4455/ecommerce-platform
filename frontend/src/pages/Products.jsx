@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getCategories, getProducts,addToCart } from '../services/api'
+import { getCategories, getProducts, addToCart, getProductImageUrl } from '../services/api'
 
 function Products() {
   const [products, setProducts] = useState([])
@@ -187,7 +187,15 @@ function Products() {
             <div className="product-card" key={product.id}>
 
               <div className="product-image">
-                🛍️
+                {product.image_url ? (
+                  <img
+                    src={getProductImageUrl(product.image_url)}
+                    alt={product.name}
+                    loading="lazy"
+                  />
+                ) : (
+                  <span aria-hidden="true">🛍️</span>
+                )}
               </div>
 
               <div className="product-info">

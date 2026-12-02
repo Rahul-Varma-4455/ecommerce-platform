@@ -15,7 +15,7 @@ import AdminProducts from './pages/AdminProducts'
 import AdminUsers from './pages/AdminUsers'
 import AdminAnalytics from './pages/AdminAnalytics'
 
-import { Link, Route, Routes } from 'react-router-dom'
+import { Link, NavLink, Route, Routes } from 'react-router-dom'
 import './App.css'
 
 import Home from './pages/Home'
@@ -26,7 +26,7 @@ function App() {
   return (
     <div className="app">
 
-      <nav className="navbar">
+      <nav className="navbar" aria-label="Main navigation">
 
         <div className="logo">
           <Link to="/">
@@ -35,12 +35,12 @@ function App() {
         </div>
 
         <div className="nav-links">
-         <Link to="/">Home</Link>
-         <Link to="/products">Products</Link>
-         <Link to="/cart">Cart 🛒</Link>
-         <Link to="/orders">My Orders</Link>
-         <Link to="/login">Login</Link>
-         <Link to="/register">Register</Link>
+         <NavLink to="/" end>Home</NavLink>
+         <NavLink to="/products">Products</NavLink>
+         <NavLink to="/cart">Cart <span aria-hidden="true">🛒</span></NavLink>
+         <NavLink to="/orders">My Orders</NavLink>
+         <NavLink to="/login">Login</NavLink>
+         <NavLink to="/register" className="nav-register">Get started</NavLink>
         </div>
 
       </nav>

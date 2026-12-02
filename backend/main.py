@@ -1,9 +1,12 @@
 import jwt
 import os
+from pathlib import Path
+from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, status, Depends,Query
+from fastapi import FastAPI, HTTPException, status, Depends,Query,UploadFile,File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select,func
 
 from backend.auth import create_access_token, decode_access_token
@@ -14,6 +17,40 @@ from backend.security import hash_password, verify_password
 from backend.payment_service import razorpay_client
 
 app = FastAPI()
+
+UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+PRODUCT_IMAGE_DIR = UPLOAD_DIR / "products"
+PRODUCT_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+
+
+def product_image_extension(contents: bytes, content_type: str | None) -> str:
+    image_signatures = {
+        "image/jpeg": (".jpg", contents.startswith(b"\xff\xd8\xff")),
+        "image/png": (".png", contents.startswith(b"\x89PNG\r\n\x1a\n")),
+        "image/gif": (".gif", contents.startswith((b"GIF87a", b"GIF89a"))),
+        "image/webp": (
+            ".webp",
+            len(contents) >= 12 and contents[:4] == b"RIFF" and contents[8:12] == b"WEBP",
+        ),
+    }
+    image_format = image_signatures.get(content_type or "")
+    if not image_format or not image_format[1]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload a valid JPEG, PNG, GIF, or WebP image.",
+        )
+    return image_format[0]
+
+
+def remove_product_image(image_url: str | None) -> None:
+    if not image_url or not image_url.startswith("/uploads/products/"):
+        return
+    filename = Path(image_url).name
+    image_path = PRODUCT_IMAGE_DIR / filename
+    if image_path.parent == PRODUCT_IMAGE_DIR:
+        image_path.unlink(missing_ok=True)
 
 app.add_middleware(
     CORSMiddleware,
@@ -580,6 +617,7 @@ def create_product(
                 "description": new_product.description,
                 "price": float(new_product.price),
                 "category_id": new_product.category_id,
+                "image_url": new_product.image_url,
                 "seller_id": new_product.seller_id,
                 "approval_status": new_product.approval_status,
                 "is_active": new_product.is_active,
@@ -593,6 +631,75 @@ def create_product(
 # --------------------------------------------------
 # GET PRODUCTS WITH SEARCH & FILTERING
 # --------------------------------------------------
+
+@app.put("/seller/products/{product_id}/image")
+async def upload_seller_product_image(
+    product_id: int,
+    image: UploadFile = File(...),
+    current_user: User = Depends(require_role("seller")),
+):
+    contents = await image.read(MAX_PRODUCT_IMAGE_BYTES + 1)
+    await image.close()
+    if len(contents) > MAX_PRODUCT_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Product images must be 5 MB or smaller.",
+        )
+    extension = product_image_extension(contents, image.content_type)
+
+    with SessionLocal() as session:
+        product = session.get(Product, product_id)
+        if not product:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Product not found",
+            )
+        if product.seller_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only update your own products",
+            )
+
+        filename = f"{uuid4().hex}{extension}"
+        image_path = PRODUCT_IMAGE_DIR / filename
+        old_image_url = product.image_url
+        image_path.write_bytes(contents)
+        product.image_url = f"/uploads/products/{filename}"
+        try:
+            session.commit()
+            session.refresh(product)
+        except Exception:
+            session.rollback()
+            image_path.unlink(missing_ok=True)
+            raise
+
+        remove_product_image(old_image_url)
+        return {"message": "Product image uploaded successfully", "image_url": product.image_url}
+
+
+@app.delete("/seller/products/{product_id}/image")
+def delete_seller_product_image(
+    product_id: int,
+    current_user: User = Depends(require_role("seller")),
+):
+    with SessionLocal() as session:
+        product = session.get(Product, product_id)
+        if not product:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Product not found",
+            )
+        if product.seller_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only update your own products",
+            )
+        old_image_url = product.image_url
+        product.image_url = None
+        session.commit()
+        remove_product_image(old_image_url)
+        return {"message": "Product image removed successfully"}
+
 
 @app.get("/products")
 def get_products(
@@ -660,6 +767,7 @@ def get_products(
                 "created_at": product.created_at,
                 "updated_at": product.updated_at,
                 "is_active": product.is_active,
+                "image_url": product.image_url,
             }
             for product in products
         ]
@@ -935,6 +1043,7 @@ def get_seller_products(
                 "description": product.description,
                 "price": float(product.price),
                 "category_id": product.category_id,
+                "image_url": product.image_url,
                 "approval_status": product.approval_status,
                 "created_at": product.created_at,
                 "updated_at": product.updated_at

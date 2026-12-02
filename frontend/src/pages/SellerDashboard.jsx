@@ -9,29 +9,28 @@ function SellerDashboard() {
         Welcome to your ShopSphere seller dashboard.
       </p>
       
-      <Link
-        to="/seller/products"
-        className="dashboard-card"
-      >
-       <h2>My Products</h2>
-       <p>Manage your products.</p>
-     </Link>
+      <div className="dashboard-actions">
+        <Link to="/seller/products" className="dashboard-card">
+          <span className="dashboard-card-icon" aria-hidden="true">◇</span>
+          <h2>My Products</h2>
+          <p>Manage your products.</p>
+          <span className="dashboard-card-arrow" aria-hidden="true">↗</span>
+        </Link>
 
-     <Link
-       to="/seller/inventory"
-       className="dashboard-card"
-      >
-       <h2>Inventory</h2>
-       <p>Manage stock and low-stock alerts.</p>
-      </Link>
+        <Link to="/seller/inventory" className="dashboard-card">
+          <span className="dashboard-card-icon" aria-hidden="true">▦</span>
+          <h2>Inventory</h2>
+          <p>Manage stock and low-stock alerts.</p>
+          <span className="dashboard-card-arrow" aria-hidden="true">↗</span>
+        </Link>
 
-      <Link
-       to="/seller/orders"
-       className="dashboard-card"
-      >
-        <h2>Orders</h2>
-        <p>View and manage customer orders.</p>
-      </Link>
+        <Link to="/seller/orders" className="dashboard-card">
+          <span className="dashboard-card-icon" aria-hidden="true">⇄</span>
+          <h2>Orders</h2>
+          <p>View and manage customer orders.</p>
+          <span className="dashboard-card-arrow" aria-hidden="true">↗</span>
+        </Link>
+      </div>
     </div>
   )
   

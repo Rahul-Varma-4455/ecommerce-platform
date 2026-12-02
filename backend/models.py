@@ -109,6 +109,11 @@ class Product(Base):
         nullable=False
     )
 
+    image_url: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True
+    )
+
     seller_id: Mapped[int] = mapped_column(
         ForeignKey("users.id"),
         nullable=False

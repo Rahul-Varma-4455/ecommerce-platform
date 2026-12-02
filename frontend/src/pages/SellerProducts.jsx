@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import {
   deleteSellerProduct,
   getSellerProducts,
+  getProductImageUrl,
 } from '../services/api'
 
 function SellerProducts() {
+  const location = useLocation()
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -77,6 +79,12 @@ function SellerProducts() {
         </p>
       )}
 
+      {location.state?.imageUploadError && (
+        <p className="error-message">
+          {location.state.imageUploadError}
+        </p>
+      )}
+
       {products.length === 0 ? (
         <div className="seller-empty">
           <h2>No Products Yet</h2>
@@ -110,7 +118,17 @@ function SellerProducts() {
                 <tr key={product.id}>
 
                   <td>
-                    <strong>{product.name}</strong>
+                    <div className="seller-product-name">
+                      {product.image_url && (
+                        <img
+                          className="seller-product-thumbnail"
+                          src={getProductImageUrl(product.image_url)}
+                          alt=""
+                          loading="lazy"
+                        />
+                      )}
+                      <strong>{product.name}</strong>
+                    </div>
 
                     <small>
                       {product.description}

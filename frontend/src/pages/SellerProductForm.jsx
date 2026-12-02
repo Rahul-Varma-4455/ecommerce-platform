@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   createProduct,
+  deleteProductImage,
   getCategories,
   getSellerProducts,
+  getProductImageUrl,
+  uploadProductImage,
   updateSellerProduct,
 } from '../services/api'
 
@@ -19,6 +22,10 @@ function SellerProductForm() {
   const [description, setDescription] = useState('')
   const [price, setPrice] = useState('')
   const [categoryId, setCategoryId] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
+  const [imageFile, setImageFile] = useState(null)
+  const [imagePreview, setImagePreview] = useState('')
+  const [removeImage, setRemoveImage] = useState(false)
 
   const [loading, setLoading] = useState(isEditMode)
   const [saving, setSaving] = useState(false)
@@ -44,6 +51,7 @@ function SellerProductForm() {
     setDescription(product.description || '')
     setPrice(product.price)
     setCategoryId(String(product.category_id))
+    setImageUrl(product.image_url || '')
   }
 
   async function loadForm() {
@@ -67,6 +75,16 @@ function SellerProductForm() {
     loadForm()
   }, [productId])
 
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview('')
+      return undefined
+    }
+    const previewUrl = URL.createObjectURL(imageFile)
+    setImagePreview(previewUrl)
+    return () => URL.revokeObjectURL(previewUrl)
+  }, [imageFile])
+
   async function handleSubmit(event) {
     event.preventDefault()
 
@@ -81,13 +99,33 @@ function SellerProductForm() {
         category_id: Number(categoryId),
       }
 
+      let savedProductId = Number(productId)
       if (isEditMode) {
         await updateSellerProduct(
-          Number(productId),
+          savedProductId,
           productData
         )
       } else {
-        await createProduct(productData)
+        const response = await createProduct(productData)
+        savedProductId = response.product.id
+      }
+
+      try {
+        if (imageFile) {
+          await uploadProductImage(savedProductId, imageFile)
+        } else if (isEditMode && removeImage && imageUrl) {
+          await deleteProductImage(savedProductId)
+        }
+      } catch (imageError) {
+        if (!isEditMode) {
+          navigate('/seller/products', {
+            state: {
+              imageUploadError: `Product created, but its image was not saved: ${imageError.message} Edit the product to try again.`,
+            },
+          })
+          return
+        }
+        throw imageError
       }
 
       navigate('/seller/products')
@@ -226,6 +264,47 @@ function SellerProductForm() {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="form-group product-image-field">
+            <label htmlFor="product-image">Product image</label>
+            <p className="image-field-hint">Add a clear photo so customers can see your product. JPEG, PNG, GIF, or WebP · up to 5 MB.</p>
+            {(imagePreview || (imageUrl && !removeImage)) && (
+              <div className="product-image-preview">
+                <img
+                  src={imagePreview || getProductImageUrl(imageUrl)}
+                  alt="Product preview"
+                />
+                <button
+                  type="button"
+                  className="image-remove-button"
+                  onClick={() => {
+                    if (imageFile) {
+                      setImageFile(null)
+                    } else {
+                      setRemoveImage(true)
+                    }
+                  }}
+                >
+                  Remove image
+                </button>
+              </div>
+            )}
+            <label className="image-upload-control" htmlFor="product-image">
+              <span className="image-upload-icon" aria-hidden="true">＋</span>
+              <span>{imageFile ? 'Choose a different image' : imageUrl && !removeImage ? 'Replace image' : 'Choose an image'}</span>
+              <input
+                id="product-image"
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                onChange={(event) => {
+                  const nextFile = event.target.files?.[0] || null
+                  setImageFile(nextFile)
+                  if (nextFile) setRemoveImage(false)
+                  event.target.value = ''
+                }}
+              />
+            </label>
           </div>
 
           <div className="seller-form-actions">
