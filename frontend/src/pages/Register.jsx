@@ -1,4 +1,46 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { registerUser } from '../services/api'
+
 function Register() {
+
+  const navigate = useNavigate()
+
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function handleRegister(event) {
+
+    event.preventDefault()
+
+    setError('')
+    setLoading(true)
+
+    try {
+
+      await registerUser(
+        name.trim(),
+        email.trim(),
+        password
+      )
+
+      navigate('/login')
+
+    } catch (err) {
+
+      setError(err.message)
+
+    } finally {
+
+      setLoading(false)
+
+    }
+  }
+
   return (
     <div className="auth-page">
 
@@ -6,17 +48,18 @@ function Register() {
 
         <h1>Create Account</h1>
 
-        <p>
-          Join ShopSphere today.
-        </p>
+        <p>Join ShopSphere today.</p>
 
-        <form>
+        <form onSubmit={handleRegister}>
 
           <label>Name</label>
 
           <input
             type="text"
             placeholder="Enter your name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
           />
 
           <label>Email</label>
@@ -24,6 +67,9 @@ function Register() {
           <input
             type="email"
             placeholder="Enter your email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
           />
 
           <label>Password</label>
@@ -31,14 +77,28 @@ function Register() {
           <input
             type="password"
             placeholder="Create a password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            minLength={8}
           />
 
           <button
             type="submit"
             className="primary-button"
+            disabled={loading}
           >
-            Register
+            {loading ? 'Creating account...' : 'Register'}
           </button>
+
+          {error && (
+            <p
+              role="alert"
+              style={{ color: 'red' }}
+            >
+              {error}
+            </p>
+          )}
 
         </form>
 

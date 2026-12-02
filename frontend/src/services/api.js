@@ -1,6 +1,35 @@
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 
+export async function registerUser(name, email, password) {
+  const response = await fetch(`${API_BASE_URL}/register`, {
+    method: 'POST',
+
+    headers: {
+      'Content-Type': 'application/json',
+    },
+
+    body: JSON.stringify({
+      name,
+      email,
+      password,
+    }),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    const message = Array.isArray(data.detail)
+      ? data.detail.map(error => error.msg).join(', ')
+      : data.detail
+
+    throw new Error(message || 'Registration failed')
+  }
+
+  return data
+}
+
+
 export function getProductImageUrl(imageUrl) {
   if (!imageUrl) return ''
   return imageUrl.startsWith('http') ? imageUrl : `${API_BASE_URL}${imageUrl}`
