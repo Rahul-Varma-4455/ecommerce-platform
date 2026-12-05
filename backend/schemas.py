@@ -1,4 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field
+from typing import Literal
 
 
 # --------------------------------------------------
@@ -14,6 +15,38 @@ class UserCreate(BaseModel):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+
+
+class UserProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    email: EmailStr | None = None
+
+
+class CustomerAddressCreate(BaseModel):
+    label: str = Field(default="Home", min_length=1, max_length=40)
+    recipient_name: str = Field(min_length=2, max_length=100)
+    phone: str = Field(min_length=7, max_length=30)
+    address_line1: str = Field(min_length=3, max_length=255)
+    address_line2: str | None = Field(default=None, max_length=255)
+    city: str = Field(min_length=2, max_length=100)
+    state: str = Field(min_length=2, max_length=100)
+    postal_code: str = Field(min_length=3, max_length=20)
+    country: str = Field(default="India", min_length=2, max_length=100)
+    is_default: bool = False
+
+
+class CheckoutCreate(BaseModel):
+    shipping_address: CustomerAddressCreate
+    save_address: bool = False
+
+
+class SupportTicketCreate(BaseModel):
+    subject: str = Field(min_length=3, max_length=150)
+    message: str = Field(min_length=10, max_length=3000)
+
+
+class SupportTicketStatusUpdate(BaseModel):
+    status: Literal["open", "in_progress", "resolved"]
 
 
 # --------------------------------------------------

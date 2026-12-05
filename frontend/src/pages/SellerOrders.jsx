@@ -150,6 +150,7 @@ function groupOrders(orderRows) {
         order_id: row.order_id,
         customer: row.customer,
         status: row.order_status,
+        shipping_address: row.shipping_address,
         items: [],
         total_amount: 0,
       })
@@ -182,7 +183,7 @@ function formatOrderStatus(status) {
   }
 
   return (
-    labels[status] ||
+    statusLabels[status] ||
     'Unknown Status'
   )
 }
@@ -216,11 +217,18 @@ function SellerOrderCard({
         <span
           className={`order-status status-${order.status}`}
         >
-         {order.status}
+         {formatOrderStatus(order.status)}
 
         </span>
 
       </div>
+
+      {order.shipping_address && !['payment_pending', 'cancelled'].includes(order.status) && (
+        <div className="seller-shipping-address">
+          <strong>Ship to</strong>
+          <p>{order.shipping_address.recipient_name} · {order.shipping_address.phone}<br />{order.shipping_address.address_line1}{order.shipping_address.address_line2 ? `, ${order.shipping_address.address_line2}` : ''}<br />{order.shipping_address.city}, {order.shipping_address.state} {order.shipping_address.postal_code}, {order.shipping_address.country}</p>
+        </div>
+      )}
 
 
       <div className="seller-order-items">

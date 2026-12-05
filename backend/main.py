@@ -11,8 +11,8 @@ from sqlalchemy import select,func
 
 from backend.auth import create_access_token, decode_access_token
 from backend.database import SessionLocal
-from backend.models import User, Product,Category, Inventory,Cart,CartItem,Order,OrderItem,Payment
-from backend.schemas import UserCreate, UserLogin, ProductCreate,InventoryCreate,InventoryUpdate,CartItemCreate,OrderStatusUpdate,UserRoleUpdate,ProductApprovalUpdate,ProductUpdate,ProductCreate,CartItemUpdate,UserStatusUpdate,PaymentCreate,PaymentVerify,PaymentCancel
+from backend.models import User, CustomerAddress, SupportTicket, Product,Category, Inventory,Cart,CartItem,Order,OrderItem,Payment
+from backend.schemas import UserCreate, UserLogin, UserProfileUpdate, CustomerAddressCreate, CheckoutCreate, SupportTicketCreate, SupportTicketStatusUpdate, ProductCreate,InventoryCreate,InventoryUpdate,CartItemCreate,OrderStatusUpdate,UserRoleUpdate,ProductApprovalUpdate,ProductUpdate,ProductCreate,CartItemUpdate,UserStatusUpdate,PaymentCreate,PaymentVerify,PaymentCancel
 from backend.security import hash_password, verify_password
 from backend.payment_service import razorpay_client
 
@@ -299,6 +299,208 @@ def get_my_profile(
         "email": current_user.email,
         "role": current_user.role,
     }
+
+
+@app.patch("/me")
+def update_my_profile(
+    profile_data: UserProfileUpdate,
+    current_user: User = Depends(get_current_user),
+):
+    with SessionLocal() as session:
+        user = session.get(User, current_user.id)
+        if "name" in profile_data.model_fields_set and profile_data.name:
+            user.name = profile_data.name.strip()
+        if "email" in profile_data.model_fields_set and profile_data.email:
+            existing = session.scalar(
+                select(User).where(User.email == profile_data.email, User.id != user.id)
+            )
+            if existing:
+                raise HTTPException(status_code=409, detail="That email is already in use")
+            user.email = profile_data.email
+        session.commit()
+        session.refresh(user)
+        return {"id": user.id, "name": user.name, "email": user.email, "role": user.role}
+
+
+def address_to_dict(address: CustomerAddress) -> dict:
+    return {
+        "id": address.id,
+        "label": address.label,
+        "recipient_name": address.recipient_name,
+        "phone": address.phone,
+        "address_line1": address.address_line1,
+        "address_line2": address.address_line2,
+        "city": address.city,
+        "state": address.state,
+        "postal_code": address.postal_code,
+        "country": address.country,
+        "is_default": address.is_default,
+    }
+
+
+@app.get("/customer/addresses")
+def get_customer_addresses(
+    current_user: User = Depends(require_role("customer")),
+):
+    with SessionLocal() as session:
+        addresses = session.scalars(
+            select(CustomerAddress)
+            .where(CustomerAddress.user_id == current_user.id)
+            .order_by(CustomerAddress.is_default.desc(), CustomerAddress.id.desc())
+        ).all()
+        return {"addresses": [address_to_dict(address) for address in addresses]}
+
+
+@app.post("/customer/addresses")
+def create_customer_address(
+    address_data: CustomerAddressCreate,
+    current_user: User = Depends(require_role("customer")),
+):
+    with SessionLocal() as session:
+        has_addresses = session.scalar(
+            select(func.count()).select_from(CustomerAddress)
+            .where(CustomerAddress.user_id == current_user.id)
+        ) or 0
+        if address_data.is_default or not has_addresses:
+            session.query(CustomerAddress).filter(
+                CustomerAddress.user_id == current_user.id
+            ).update({CustomerAddress.is_default: False})
+        address = CustomerAddress(
+            user_id=current_user.id,
+            **address_data.model_dump(exclude={"is_default"}),
+            is_default=address_data.is_default or not has_addresses,
+        )
+        session.add(address)
+        session.commit()
+        session.refresh(address)
+        return address_to_dict(address)
+
+
+@app.post("/customer/addresses/{address_id}/default")
+def set_default_customer_address(
+    address_id: int,
+    current_user: User = Depends(require_role("customer")),
+):
+    with SessionLocal() as session:
+        address = session.scalar(
+            select(CustomerAddress).where(
+                CustomerAddress.id == address_id,
+                CustomerAddress.user_id == current_user.id,
+            )
+        )
+        if not address:
+            raise HTTPException(status_code=404, detail="Address not found")
+        session.query(CustomerAddress).filter(
+            CustomerAddress.user_id == current_user.id
+        ).update({CustomerAddress.is_default: False})
+        address.is_default = True
+        session.commit()
+        session.refresh(address)
+        return address_to_dict(address)
+
+
+@app.delete("/customer/addresses/{address_id}")
+def delete_customer_address(
+    address_id: int,
+    current_user: User = Depends(require_role("customer")),
+):
+    with SessionLocal() as session:
+        address = session.scalar(
+            select(CustomerAddress).where(
+                CustomerAddress.id == address_id,
+                CustomerAddress.user_id == current_user.id,
+            )
+        )
+        if not address:
+            raise HTTPException(status_code=404, detail="Address not found")
+        was_default = address.is_default
+        session.delete(address)
+        session.flush()
+        if was_default:
+            replacement = session.scalar(
+                select(CustomerAddress).where(
+                    CustomerAddress.user_id == current_user.id
+                ).order_by(CustomerAddress.id.desc())
+            )
+            if replacement:
+                replacement.is_default = True
+        session.commit()
+        return {"message": "Address removed"}
+
+
+def support_ticket_to_dict(ticket: SupportTicket, customer: User | None = None) -> dict:
+    result = {
+        "id": ticket.id,
+        "subject": ticket.subject,
+        "message": ticket.message,
+        "status": ticket.status,
+        "created_at": ticket.created_at,
+    }
+    if customer:
+        result.update({"customer_name": customer.name, "customer_email": customer.email})
+    return result
+
+
+@app.post("/support/tickets")
+def create_support_ticket(
+    ticket_data: SupportTicketCreate,
+    current_user: User = Depends(get_current_user),
+):
+    with SessionLocal() as session:
+        ticket = SupportTicket(
+            user_id=current_user.id,
+            subject=ticket_data.subject.strip(),
+            message=ticket_data.message.strip(),
+        )
+        session.add(ticket)
+        session.commit()
+        session.refresh(ticket)
+        return support_ticket_to_dict(ticket)
+
+
+@app.get("/support/tickets")
+def get_my_support_tickets(
+    current_user: User = Depends(get_current_user),
+):
+    with SessionLocal() as session:
+        tickets = session.scalars(
+            select(SupportTicket)
+            .where(SupportTicket.user_id == current_user.id)
+            .order_by(SupportTicket.id.desc())
+        ).all()
+        return {"tickets": [support_ticket_to_dict(ticket) for ticket in tickets]}
+
+
+@app.get("/admin/support/tickets")
+def get_admin_support_tickets(
+    current_user: User = Depends(require_role("admin")),
+):
+    with SessionLocal() as session:
+        tickets = session.scalars(
+            select(SupportTicket).order_by(SupportTicket.id.desc()).limit(100)
+        ).all()
+        result = []
+        for ticket in tickets:
+            customer = session.get(User, ticket.user_id)
+            result.append(support_ticket_to_dict(ticket, customer))
+        return {"tickets": result}
+
+
+@app.patch("/admin/support/tickets/{ticket_id}")
+def update_support_ticket_status(
+    ticket_id: int,
+    status_data: SupportTicketStatusUpdate,
+    current_user: User = Depends(require_role("admin")),
+):
+    with SessionLocal() as session:
+        ticket = session.get(SupportTicket, ticket_id)
+        if not ticket:
+            raise HTTPException(status_code=404, detail="Support request not found")
+        ticket.status = status_data.status
+        session.commit()
+        session.refresh(ticket)
+        customer = session.get(User, ticket.user_id)
+        return support_ticket_to_dict(ticket, customer)
 
 
 # --------------------------------------------------
@@ -728,6 +930,7 @@ def get_products(
     category_id: int | None = None,
     min_price: float | None = None,
     max_price: float | None = None,
+    sort_by: str = Query(default="newest", pattern="^(newest|price_asc|price_desc|name)$"),
    skip: int = Query(
         default=0,
         ge=0
@@ -746,10 +949,11 @@ def get_products(
             Product.is_active == True
     )
 
-        # Search by product name
+        # Search across the product name and description.
         if search:
             query = query.where(
                 Product.name.ilike(f"%{search}%")
+                | Product.description.ilike(f"%{search}%")
             )
 
         # Filter by category
@@ -770,13 +974,24 @@ def get_products(
                 Product.price <= max_price
             )
 
+        total = session.scalar(
+            select(func.count()).select_from(query.order_by(None).subquery())
+        ) or 0
+
+        sort_columns = {
+            "newest": Product.created_at.desc(),
+            "price_asc": Product.price.asc(),
+            "price_desc": Product.price.desc(),
+            "name": Product.name.asc(),
+        }
         products = session.scalars(
-         query
-         .offset(skip)
-         .limit(limit)
+            query.order_by(sort_columns[sort_by], Product.id.desc())
+            .offset(skip)
+            .limit(limit)
         ).all()
 
-        return [
+        return {
+            "products": [
             {
                 "id": product.id,
                 "name": product.name,
@@ -791,7 +1006,46 @@ def get_products(
                 "image_url": product.image_url,
             }
             for product in products
-        ]
+            ],
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "has_next": skip + len(products) < total,
+        }
+
+
+@app.get("/products/{product_id}")
+def get_product_details(product_id: int):
+    with SessionLocal() as session:
+        product = session.scalar(
+            select(Product).where(
+                Product.id == product_id,
+                Product.approval_status == "approved",
+                Product.is_active == True,
+            )
+        )
+        if not product:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Product not found",
+            )
+
+        category = session.get(Category, product.category_id)
+        seller = session.get(User, product.seller_id)
+        inventory = session.scalar(
+            select(Inventory).where(Inventory.product_id == product.id)
+        )
+        return {
+            "id": product.id,
+            "name": product.name,
+            "description": product.description,
+            "price": float(product.price),
+            "category_id": product.category_id,
+            "category_name": category.name if category else "",
+            "seller_name": seller.name if seller else "ShopSphere seller",
+            "stock_quantity": inventory.quantity if inventory else 0,
+            "image_url": product.image_url,
+        }
 
 # --------------------------------------------------
 # GET ALL CATEGORIES
@@ -917,6 +1171,7 @@ def get_seller_inventory(
                 {
                     "product_id": product.id,
                     "product_name": product.name,
+                    "image_url": product.image_url,
                     "price": float(product.price),
                     "quantity": (
                         inventory.quantity
@@ -1491,6 +1746,7 @@ def update_cart_item(
 
 @app.post("/orders")
 def place_order(
+    checkout_data: CheckoutCreate,
     current_user: User = Depends(
         require_role("customer")
     )
@@ -1610,9 +1866,33 @@ def place_order(
                 user_id=current_user.id,
                 total_amount=total_amount,
                 status="payment_pending",
+                shipping_address=checkout_data.shipping_address.model_dump(
+                    exclude={"label", "is_default"}
+                ),
             )
 
             session.add(new_order)
+
+            if checkout_data.save_address:
+                address_count = session.scalar(
+                    select(func.count()).select_from(CustomerAddress)
+                    .where(CustomerAddress.user_id == current_user.id)
+                ) or 0
+                existing_address = session.scalar(
+                    select(CustomerAddress).where(
+                        CustomerAddress.user_id == current_user.id,
+                        CustomerAddress.recipient_name == checkout_data.shipping_address.recipient_name,
+                        CustomerAddress.address_line1 == checkout_data.shipping_address.address_line1,
+                        CustomerAddress.city == checkout_data.shipping_address.city,
+                        CustomerAddress.postal_code == checkout_data.shipping_address.postal_code,
+                    )
+                )
+                if not existing_address:
+                    session.add(CustomerAddress(
+                        user_id=current_user.id,
+                        **checkout_data.shipping_address.model_dump(exclude={"is_default"}),
+                        is_default=not address_count,
+                    ))
 
             # Generate order ID
             session.flush()
@@ -1674,6 +1954,47 @@ def place_order(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to place order",
             )
+
+
+@app.patch("/orders/{order_id}/shipping-address")
+def update_pending_order_shipping_address(
+    order_id: int,
+    checkout_data: CheckoutCreate,
+    current_user: User = Depends(require_role("customer")),
+):
+    with SessionLocal() as session:
+        order = session.scalar(
+            select(Order).where(Order.id == order_id, Order.user_id == current_user.id)
+        )
+        if not order:
+            raise HTTPException(status_code=404, detail="Order not found")
+        if order.status != "payment_pending":
+            raise HTTPException(status_code=400, detail="Shipping details can only be updated before payment")
+        order.shipping_address = checkout_data.shipping_address.model_dump(
+            exclude={"label", "is_default"}
+        )
+        if checkout_data.save_address:
+            exists = session.scalar(
+                select(CustomerAddress).where(
+                    CustomerAddress.user_id == current_user.id,
+                    CustomerAddress.recipient_name == checkout_data.shipping_address.recipient_name,
+                    CustomerAddress.address_line1 == checkout_data.shipping_address.address_line1,
+                    CustomerAddress.city == checkout_data.shipping_address.city,
+                    CustomerAddress.postal_code == checkout_data.shipping_address.postal_code,
+                )
+            )
+            if not exists:
+                has_addresses = session.scalar(
+                    select(func.count()).select_from(CustomerAddress)
+                    .where(CustomerAddress.user_id == current_user.id)
+                ) or 0
+                session.add(CustomerAddress(
+                    user_id=current_user.id,
+                    **checkout_data.shipping_address.model_dump(exclude={"is_default"}),
+                    is_default=not has_addresses,
+                ))
+        session.commit()
+        return {"message": "Delivery address updated"}
 
 # --------------------------------------------------
 # CUSTOMER ORDER HISTORY
@@ -1742,6 +2063,7 @@ def get_my_orders(
                     order.total_amount
                 ),
                 "status": order.status,
+                "shipping_address": order.shipping_address,
                 "payment_status": (
                     payment.status
                     if payment
@@ -2057,6 +2379,7 @@ def get_seller_orders(
                     item.subtotal
                 ),
                 "order_status": order.status,
+                "shipping_address": order.shipping_address,
             })
 
         return {
@@ -2178,6 +2501,46 @@ def update_order_status(
 # --------------------------------------------------
 # ADMIN DASHBOARD
 # --------------------------------------------------
+
+@app.get("/admin/orders")
+def get_admin_orders(
+    current_user: User = Depends(require_role("admin")),
+    limit: int = Query(default=50, ge=1, le=100),
+):
+    with SessionLocal() as session:
+        orders = session.scalars(
+            select(Order).order_by(Order.id.desc()).limit(limit)
+        ).all()
+        result = []
+        for order in orders:
+            customer = session.get(User, order.user_id)
+            payment = session.scalar(
+                select(Payment).where(Payment.order_id == order.id)
+            )
+            order_items = session.scalars(
+                select(OrderItem).where(OrderItem.order_id == order.id)
+            ).all()
+            items = []
+            for item in order_items:
+                product = session.get(Product, item.product_id)
+                items.append({
+                    "product_name": product.name if product else "Unavailable product",
+                    "quantity": item.quantity,
+                    "subtotal": float(item.subtotal),
+                })
+            result.append({
+                "order_id": order.id,
+                "customer_name": customer.name if customer else "Unknown customer",
+                "customer_email": customer.email if customer else "",
+                "total_amount": float(order.total_amount),
+                "status": order.status,
+                "payment_status": payment.status if payment else "not_started",
+                "shipping_address": order.shipping_address,
+                "created_at": order.created_at,
+                "items": items,
+            })
+        return {"orders": result}
+
 
 @app.get("/admin/dashboard")
 def get_admin_dashboard(

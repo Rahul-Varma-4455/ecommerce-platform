@@ -2,6 +2,29 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getMyOrders,cancelMyOrder, } from '../services/api'
 
+const ORDER_STAGES = ['placed', 'confirmed', 'shipped', 'delivered']
+
+function OrderProgress({ status }) {
+  if (status === 'payment_pending') {
+    return <div className="order-progress-message"><span aria-hidden="true">◷</span><span>Payment is pending. Complete payment to start processing this order.</span></div>
+  }
+  if (status === 'cancelled') {
+    return <div className="order-progress-message order-progress-cancelled"><span aria-hidden="true">×</span><span>This order was cancelled.</span></div>
+  }
+  const currentIndex = ORDER_STAGES.indexOf(status)
+  if (currentIndex < 0) return null
+  return (
+    <ol className="order-progress" aria-label={`Order progress: ${status}`}>
+      {ORDER_STAGES.map((stage, index) => (
+        <li className={index <= currentIndex ? 'is-complete' : ''} key={stage}>
+          <span className="order-progress-dot" aria-hidden="true">{index < currentIndex ? '✓' : index + 1}</span>
+          <span>{stage}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function Orders() {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
@@ -128,10 +151,19 @@ function Orders() {
               </div>
 
               <span className={getStatusClass(order.status)}>
-                {order.status}
+                {order.status.replaceAll('_', ' ')}
               </span>
 
             </div>
+
+            <OrderProgress status={order.status} />
+
+            {order.shipping_address && (
+              <div className="customer-shipping-address">
+                <strong>Delivery address</strong>
+                <p>{order.shipping_address.recipient_name} · {order.shipping_address.phone}<br />{order.shipping_address.address_line1}{order.shipping_address.address_line2 ? `, ${order.shipping_address.address_line2}` : ''}<br />{order.shipping_address.city}, {order.shipping_address.state} {order.shipping_address.postal_code}, {order.shipping_address.country}</p>
+              </div>
+            )}
 
             <div className="order-items">
 

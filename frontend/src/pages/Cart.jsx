@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getCart, removeFromCart,updateCartItem, } from '../services/api'
+import { getCart, getProductImageUrl, removeFromCart, updateCartItem } from '../services/api'
 
 function Cart() {
   const [cart, setCart] = useState(null)
@@ -109,7 +109,15 @@ function Cart() {
             <div className="cart-item" key={item.product_id}>
 
               <div className="cart-item-image">
-                🛍️
+                {item.image_url ? (
+                  <img
+                    src={getProductImageUrl(item.image_url)}
+                    alt={item.product_name}
+                    onError={(event) => { event.currentTarget.hidden = true }}
+                  />
+                ) : (
+                  <span aria-hidden="true">🛍️</span>
+                )}
               </div>
 
               <div className="cart-item-details">

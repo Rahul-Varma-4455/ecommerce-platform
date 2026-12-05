@@ -74,17 +74,125 @@ export async function getCurrentUser() {
 
   return data
 }
+
+export async function updateCurrentUser(profile) {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/me`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(profile),
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to update your profile')
+  localStorage.setItem('user', JSON.stringify(data))
+  window.dispatchEvent(new Event('shopsphere:profile-updated'))
+  return data
+}
+
+export async function getCustomerAddresses() {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/customer/addresses`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to load your addresses')
+  return data.addresses || []
+}
+
+export async function createCustomerAddress(address) {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/customer/addresses`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(address),
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to save this address')
+  return data
+}
+
+export async function setDefaultCustomerAddress(addressId) {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/customer/addresses/${addressId}/default`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to update the default address')
+  return data
+}
+
+export async function deleteCustomerAddress(addressId) {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/customer/addresses/${addressId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to remove this address')
+  return data
+}
+
+export async function getMySupportTickets() {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/support/tickets`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to load support requests')
+  return data.tickets || []
+}
+
+export async function createSupportTicket(ticket) {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/support/tickets`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(ticket),
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to send support request')
+  return data
+}
+
+export async function getAdminSupportTickets() {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/admin/support/tickets`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to load support requests')
+  return data.tickets || []
+}
+
+export async function updateAdminSupportTicket(ticketId, status) {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/admin/support/tickets/${ticketId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ status }),
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to update support request')
+  return data
+}
 export async function getProducts({
   search = '',
   categoryId = '',
   minPrice = '',
   maxPrice = '',
+  sortBy = 'newest',
+  page = 1,
 } = {}) {
 
   const params = new URLSearchParams()
 
-  params.append('skip', '0')
+  params.append('skip', String(Math.max(0, page - 1) * 20))
   params.append('limit', '20')
+  params.append('sort_by', sortBy)
 
   if (search.trim()) {
     params.append('search', search.trim())
@@ -110,6 +218,17 @@ export async function getProducts({
 
   if (!response.ok) {
     throw new Error(data.detail || 'Failed to load products')
+  }
+
+  return data
+}
+
+export async function getProductDetails(productId) {
+  const response = await fetch(`${API_BASE_URL}/products/${productId}`)
+  const data = await response.json()
+
+  if (!response.ok) {
+    throw new Error(data.detail || 'Failed to load product')
   }
 
   return data
@@ -147,6 +266,8 @@ export async function addToCart(productId, quantity = 1) {
   if (!response.ok) {
     throw new Error(data.detail || 'Failed to add product to cart')
   }
+
+  window.dispatchEvent(new Event('shopsphere:cart-updated'))
 
   return data
 }
@@ -188,6 +309,8 @@ export async function removeFromCart(productId) {
     throw new Error(data.detail || 'Failed to remove product from cart')
   }
 
+  window.dispatchEvent(new Event('shopsphere:cart-updated'))
+
   return data
 }
 export async function updateCartItem(productId, quantity) {
@@ -213,17 +336,21 @@ export async function updateCartItem(productId, quantity) {
     throw new Error(data.detail || 'Failed to update cart quantity')
   }
 
+  window.dispatchEvent(new Event('shopsphere:cart-updated'))
+
   return data
 }
 
-export async function placeOrder() {
+export async function placeOrder(shippingAddress, saveAddress = false) {
   const token = localStorage.getItem('access_token')
 
   const response = await fetch(`${API_BASE_URL}/orders`, {
     method: 'POST',
     headers: {
+      'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
+    body: JSON.stringify({ shipping_address: shippingAddress, save_address: saveAddress }),
   })
 
   const data = await response.json()
@@ -232,6 +359,18 @@ export async function placeOrder() {
     throw new Error(data.detail || 'Failed to place order')
   }
 
+  return data
+}
+
+export async function updatePendingOrderShippingAddress(orderId, shippingAddress, saveAddress = false) {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/orders/${orderId}/shipping-address`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ shipping_address: shippingAddress, save_address: saveAddress }),
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to update the delivery address')
   return data
 }
 export async function getMyOrders() {
@@ -661,6 +800,16 @@ export async function getAdminDashboardAnalytics() {
     )
   }
 
+  return data
+}
+
+export async function getAdminOrders() {
+  const token = localStorage.getItem('access_token')
+  const response = await fetch(`${API_BASE_URL}/admin/orders?limit=50`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Failed to load platform orders')
   return data
 }
 

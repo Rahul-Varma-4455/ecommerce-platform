@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+
 function Home() {
   return (
     <div>
@@ -21,9 +23,9 @@ function Home() {
             shopping experience.
           </p>
 
-          <button className="primary-button">
+          <Link to="/products" className="primary-button home-explore-button">
             Explore Products
-          </button>
+          </Link>
 
         </div>
 
