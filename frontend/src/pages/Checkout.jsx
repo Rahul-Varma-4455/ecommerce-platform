@@ -4,7 +4,9 @@ import { Link, useNavigate, useSearchParams, } from 'react-router-dom'
 import {
   getCart,
   getMyOrders,
+  getCustomerAddresses,
   placeOrder,
+  updatePendingOrderShippingAddress,
   createPayment,
   verifyPayment,
   cancelPayment,
@@ -24,25 +26,67 @@ function CheckoutSession({ retryId }) {
   const [placingOrder, setPlacingOrder] = useState(false)
   const [error, setError] = useState('')
   const [pendingOrder, setPendingOrder] = useState(null)
+  const [addresses, setAddresses] = useState([])
+  const [selectedAddressId, setSelectedAddressId] = useState('new')
+  const [saveAddress, setSaveAddress] = useState(false)
+  const [addressForm, setAddressForm] = useState({
+    label: 'Home', recipient_name: '', phone: '', address_line1: '', address_line2: '',
+    city: '', state: '', postal_code: '', country: 'India',
+  })
 
   const navigate = useNavigate()
 
   useEffect(() => {
     let active = true
-    loadCheckout(retryId, { getCart, getMyOrders })
-      .then(({ cart, pendingOrder }) => {
+    async function initialize() {
+      try {
+        const { cart, pendingOrder, addresses, address } = await loadCheckout(
+          retryId, { getCart, getMyOrders, getCustomerAddresses }
+        )
         if (!active) return
         setCart(cart)
         setPendingOrder(pendingOrder)
-      })
-      .catch(error => {
+        setAddresses(addresses)
+        if (address) {
+          setAddressForm(address)
+          if (address.id) setSelectedAddressId(String(address.id))
+        }
+      } catch (error) {
         if (active) setError(error.message)
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
+      }
+    }
+    initialize()
     return () => { active = false }
   }, [retryId])
+
+  function handleAddressChange(event) {
+    const { name, value } = event.target
+    setAddressForm((current) => ({ ...current, [name]: value }))
+  }
+
+  function getShippingAddress() {
+    const savedAddress = addresses.find((address) => String(address.id) === selectedAddressId)
+    return savedAddress || {
+      ...addressForm,
+      recipient_name: addressForm.recipient_name.trim(),
+      phone: addressForm.phone.trim(),
+      address_line1: addressForm.address_line1.trim(),
+      address_line2: addressForm.address_line2.trim() || null,
+      city: addressForm.city.trim(),
+      state: addressForm.state.trim(),
+      postal_code: addressForm.postal_code.trim(),
+      country: addressForm.country.trim(),
+    }
+  }
+
+  function validateShippingAddress(shippingAddress) {
+    const requiredFields = ['recipient_name', 'phone', 'address_line1', 'city', 'state', 'postal_code', 'country']
+    if (requiredFields.some((field) => !shippingAddress[field])) {
+      throw new Error('Please complete all required delivery address fields.')
+    }
+  }
 
   async function handlePlaceOrder() {
   setPlacingOrder(true)
@@ -55,7 +99,18 @@ function CheckoutSession({ retryId }) {
     // Create a new ShopSphere order only if
     // there is no existing unpaid order.
     if (!pendingOrder) {
-      const orderData = await placeOrder()
+      const shippingAddress = getShippingAddress()
+      validateShippingAddress(shippingAddress)
+      const savedAddress = addresses.some((address) => String(address.id) === selectedAddressId)
+      const expectedTotalPaise = cart.items.reduce(
+        (total, item) => total + Math.round(Number(item.price) * 100) * item.quantity,
+        0
+      )
+      const orderData = await placeOrder(
+        shippingAddress,
+        !savedAddress && saveAddress,
+        expectedTotalPaise
+      )
 
       orderId = orderData.order.id
       totalAmount = orderData.order.total_amount
@@ -63,11 +118,19 @@ function CheckoutSession({ retryId }) {
       setPendingOrder({
         orderId,
         totalAmount,
+        shippingAddress,
       })
     } else {
       // Retry payment for the existing order.
       orderId = pendingOrder.orderId
       totalAmount = pendingOrder.totalAmount
+      if (!pendingOrder.shippingAddress) {
+        const shippingAddress = getShippingAddress()
+        validateShippingAddress(shippingAddress)
+        const savedAddress = addresses.some((address) => String(address.id) === selectedAddressId)
+        await updatePendingOrderShippingAddress(orderId, shippingAddress, !savedAddress && saveAddress)
+        setPendingOrder({ ...pendingOrder, shippingAddress })
+      }
     }
 
     // Create or retrieve the Razorpay payment order.
@@ -252,6 +315,46 @@ function CheckoutSession({ retryId }) {
       <div className="checkout-layout">
 
         <div className="checkout-items">
+
+          {pendingOrder?.shippingAddress ? (
+            <section className="checkout-address-card">
+              <span className="customer-eyebrow">DELIVERING TO</span>
+              {pendingOrder.shippingAddress ? (
+                <p><strong>{pendingOrder.shippingAddress.recipient_name}</strong><br />{pendingOrder.shippingAddress.address_line1}{pendingOrder.shippingAddress.address_line2 ? `, ${pendingOrder.shippingAddress.address_line2}` : ''}<br />{pendingOrder.shippingAddress.city}, {pendingOrder.shippingAddress.state} {pendingOrder.shippingAddress.postal_code}<br />{pendingOrder.shippingAddress.country}<br />{pendingOrder.shippingAddress.phone}</p>
+              ) : <p>Address details were not saved on this older order.</p>}
+            </section>
+          ) : (
+            <section className="checkout-address-form">
+              <div className="checkout-address-heading"><span className="customer-eyebrow">DELIVERY DETAILS</span><h2>Where should we send it?</h2></div>
+              {addresses.length > 0 && (
+                <label className="checkout-address-select">Saved address
+                  <select value={selectedAddressId} onChange={(event) => {
+                    setSelectedAddressId(event.target.value)
+                    const selected = addresses.find((address) => String(address.id) === event.target.value)
+                    if (selected) setAddressForm(selected)
+                  }}>
+                    {addresses.map((address) => <option key={address.id} value={address.id}>{address.label} · {address.address_line1}, {address.city}</option>)}
+                    <option value="new">Enter a new address</option>
+                  </select>
+                </label>
+              )}
+              {selectedAddressId === 'new' ? (
+                <div className="checkout-address-fields">
+                  <label>Recipient name<input name="recipient_name" autoComplete="name" value={addressForm.recipient_name || ''} onChange={handleAddressChange} required /></label>
+                  <label>Phone<input name="phone" type="tel" autoComplete="tel" value={addressForm.phone || ''} onChange={handleAddressChange} required /></label>
+                  <label className="checkout-field-wide">Address line 1<input name="address_line1" autoComplete="address-line1" value={addressForm.address_line1 || ''} onChange={handleAddressChange} required /></label>
+                  <label className="checkout-field-wide">Address line 2 <span>(optional)</span><input name="address_line2" autoComplete="address-line2" value={addressForm.address_line2 || ''} onChange={handleAddressChange} /></label>
+                  <label>City<input name="city" autoComplete="address-level2" value={addressForm.city || ''} onChange={handleAddressChange} required /></label>
+                  <label>State<input name="state" autoComplete="address-level1" value={addressForm.state || ''} onChange={handleAddressChange} required /></label>
+                  <label>Postal code<input name="postal_code" autoComplete="postal-code" value={addressForm.postal_code || ''} onChange={handleAddressChange} required /></label>
+                  <label>Country<input name="country" autoComplete="country-name" value={addressForm.country || ''} onChange={handleAddressChange} required /></label>
+                  <label className="checkout-save-address"><input type="checkbox" checked={saveAddress} onChange={(event) => setSaveAddress(event.target.checked)} /> Save this address for next time</label>
+                </div>
+              ) : (
+                <div className="checkout-address-card"><strong>{addressForm.recipient_name}</strong><p>{addressForm.address_line1}{addressForm.address_line2 ? `, ${addressForm.address_line2}` : ''}<br />{addressForm.city}, {addressForm.state} {addressForm.postal_code}<br />{addressForm.country} · {addressForm.phone}</p></div>
+              )}
+            </section>
+          )}
 
           <h2>Order Items</h2>
 

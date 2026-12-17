@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { getCurrentUser, loginUser } from '../services/api'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { addToCart, getCurrentUser, loginUser } from '../services/api'
 
 function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
 
@@ -35,15 +36,38 @@ function Login() {
         JSON.stringify(user)
         )
 
-      if (user.role === 'customer') {
-       navigate('/customer-dashboard')
-        } else if (user.role === 'seller') {
-           navigate('/seller-dashboard')
-            } else if (user.role === 'admin') {
-                navigate('/admin-dashboard')
-                  } else {
-                    throw new Error('Unknown user role')
-                   }
+      const roleHome = {
+        customer: '/customer-dashboard',
+        seller: '/seller-dashboard',
+        admin: '/admin-dashboard',
+      }[user.role]
+      if (!roleHome) throw new Error('Unknown user role')
+
+      const requestedPath = location.state?.from
+      const returnPath = typeof requestedPath === 'string'
+        ? requestedPath
+        : requestedPath?.pathname
+          ? `${requestedPath.pathname}${requestedPath.search || ''}${requestedPath.hash || ''}`
+          : ''
+      const safeReturnPath = returnPath.startsWith('/') && !returnPath.startsWith('//')
+        ? returnPath
+        : ''
+
+      if (user.role === 'customer' && location.state?.addProductId) {
+        let notice
+        try {
+          await addToCart(
+            Number(location.state.addProductId),
+            Math.max(1, Number(location.state.addQuantity) || 1),
+          )
+          notice = { notice: 'Added to your cart after signing in.', noticeType: 'success', catalogFrom: location.state?.catalogFrom }
+        } catch (addError) {
+          notice = { notice: addError.message || 'Signed in, but the item could not be added.', noticeType: 'error', catalogFrom: location.state?.catalogFrom }
+        }
+        navigate(safeReturnPath || '/cart', { replace: true, state: notice })
+      } else {
+        navigate(user.role === 'customer' && safeReturnPath ? safeReturnPath : roleHome, { replace: true })
+      }
 
     } catch (error) {
 
@@ -66,6 +90,10 @@ function Login() {
         <p>
           Login to your ShopSphere account.
         </p>
+
+        {location.state?.registered && (
+          <p className="success-message">Your account is ready. Sign in to continue.</p>
+        )}
 
         <form onSubmit={handleLogin}>
 
@@ -106,6 +134,8 @@ function Login() {
           </button>
 
         </form>
+
+        <p className="auth-switch-copy">New to ShopSphere? <Link to="/register" state={location.state}>Create an account</Link></p>
 
         {error && (
           <p className="error-message">

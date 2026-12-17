@@ -149,6 +149,7 @@ function SellerProducts() {
                     >
                       {product.approval_status}
                     </span>
+                    {product.review_notes && <small>Review feedback: {product.review_notes}</small>}
                   </td>
 
                   <td>

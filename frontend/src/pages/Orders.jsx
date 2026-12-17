@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import OrderProgress from '../components/OrderProgress'
 import { getMyOrders,cancelMyOrder, } from '../services/api'
 
 function Orders() {
@@ -132,10 +133,19 @@ function Orders() {
               </div>
 
               <span className={getStatusClass(order.status)}>
-                {order.status}
+                {order.status.replaceAll('_', ' ')}
               </span>
 
             </div>
+
+            <OrderProgress status={order.status} />
+
+            {order.shipping_address && (
+              <div className="customer-shipping-address">
+                <strong>Delivery address</strong>
+                <p>{order.shipping_address.recipient_name} · {order.shipping_address.phone}<br />{order.shipping_address.address_line1}{order.shipping_address.address_line2 ? `, ${order.shipping_address.address_line2}` : ''}<br />{order.shipping_address.city}, {order.shipping_address.state} {order.shipping_address.postal_code}, {order.shipping_address.country}</p>
+              </div>
+            )}
 
             <div className="order-items">
 
@@ -156,6 +166,9 @@ function Orders() {
                       {' × '}
                       {item.quantity}
                     </p>
+                    <small className="order-item-fulfillment-status">
+                      Fulfillment: {item.fulfillment_status?.replaceAll('_', ' ') || 'unknown'}
+                    </small>
                   </div>
 
                   <strong>

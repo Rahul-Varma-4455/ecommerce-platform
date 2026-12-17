@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { registerUser } from '../services/api'
 
 function Register() {
 
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -28,7 +29,7 @@ function Register() {
         password
       )
 
-      navigate('/login')
+      navigate('/login', { state: { ...location.state, registered: true } })
 
     } catch (err) {
 

@@ -1,5 +1,5 @@
 // A payment retry must use the original purchase prices, even if the cart changed.
-export async function loadCheckout(retryId, { getCart, getMyOrders }) {
+async function loadSummary(retryId, { getCart, getMyOrders }) {
   if (retryId === null) {
     return { cart: await getCart(), pendingOrder: null }
   }
@@ -16,6 +16,14 @@ export async function loadCheckout(retryId, { getCart, getMyOrders }) {
       items: order.items.map(item => ({ ...item, price: item.price_at_purchase })),
       total: order.total_amount,
     },
-    pendingOrder: { orderId: order.order_id, totalAmount: order.total_amount },
+    pendingOrder: { orderId: order.order_id, totalAmount: order.total_amount, shippingAddress: order.shipping_address },
   }
+}
+
+export async function loadCheckout(retryId, api) {
+  const summary = await loadSummary(retryId, api)
+  const shipping = summary.pendingOrder?.shippingAddress
+  const addresses = shipping ? [] : await api.getCustomerAddresses()
+  const address = shipping || addresses.find(item => item.is_default) || addresses[0]
+  return { ...summary, addresses, address }
 }

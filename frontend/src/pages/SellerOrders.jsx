@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import OrderProgress from '../components/OrderProgress'
 import {
   getSellerOrders,
   updateSellerOrderStatus,
@@ -11,29 +12,23 @@ function SellerOrders() {
   const [error, setError] = useState('')
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
 
-  function reloadOrders() {
-    setLoading(true)
-    setError('')
-    return loadOrders()
-  }
-
-  async function loadOrders() {
-
-    try {
-      const data = await getSellerOrders()
-
-      const groupedOrders = groupOrders(data.orders)
-
-      setOrders(groupedOrders)
-    } catch (error) {
-      setError(error.message)
-    } finally {
-      setLoading(false)
-    }
+  function loadOrders(isActive = () => true) {
+    return getSellerOrders()
+      .then(data => {
+        if (isActive()) setOrders(groupOrders(data.orders))
+      })
+      .catch(error => {
+        if (isActive()) setError(error.message)
+      })
+      .finally(() => {
+        if (isActive()) setLoading(false)
+      })
   }
 
   useEffect(() => {
-    loadOrders()
+    let active = true
+    loadOrders(() => active)
+    return () => { active = false }
   }, [])
 
   async function handleStatusUpdate(orderId, newStatus) {
@@ -46,7 +41,8 @@ function SellerOrders() {
         newStatus
       )
 
-      await reloadOrders()
+      setLoading(true)
+      await loadOrders()
     } catch (error) {
       setError(error.message)
     } finally {
@@ -67,7 +63,8 @@ function SellerOrders() {
 
   try {
     await cancelSellerOrder(orderId)
-    await reloadOrders()
+    setLoading(true)
+    await loadOrders()
   } catch (error) {
     setError(error.message)
   } finally {
@@ -121,6 +118,7 @@ function SellerOrders() {
               }
               onStatusUpdate={handleStatusUpdate}
               onCancelOrder={handleCancelOrder}
+              canCancel={order.can_cancel}
             />
           ))}
 
@@ -154,6 +152,8 @@ function groupOrders(orderRows) {
         order_id: row.order_id,
         customer: row.customer,
         status: row.order_status,
+        shipping_address: row.shipping_address,
+        can_cancel: row.can_cancel,
         items: [],
         total_amount: 0,
       })
@@ -175,11 +175,29 @@ function groupOrders(orderRows) {
   return Array.from(orderMap.values())
 }
 
+function formatOrderStatus(status) {
+  const statusLabels = {
+    payment_pending: 'Payment Pending',
+    placed: 'Placed',
+    confirmed: 'Confirmed',
+    shipped: 'Shipped',
+    delivered: 'Delivered',
+     cancelled: 'Cancelled'
+  }
+
+  return (
+    statusLabels[status] ||
+    'Unknown Status'
+  )
+}
+
+
 function SellerOrderCard({
   order,
   updating,
   onStatusUpdate,
   onCancelOrder,
+  canCancel,
 }) {
   return (
     <div className="seller-order-card">
@@ -203,11 +221,22 @@ function SellerOrderCard({
         <span
           className={`order-status status-${order.status}`}
         >
-         {order.status}
+         {formatOrderStatus(order.status)}
 
         </span>
 
       </div>
+
+      <div className="seller-order-progress">
+        <OrderProgress status={order.status} audience="seller" />
+      </div>
+
+      {order.shipping_address && !['payment_pending', 'cancelled'].includes(order.status) && (
+        <div className="seller-shipping-address">
+          <strong>Ship to</strong>
+          <p>{order.shipping_address.recipient_name} · {order.shipping_address.phone}<br />{order.shipping_address.address_line1}{order.shipping_address.address_line2 ? `, ${order.shipping_address.address_line2}` : ''}<br />{order.shipping_address.city}, {order.shipping_address.state} {order.shipping_address.postal_code}, {order.shipping_address.country}</p>
+        </div>
+      )}
 
 
       <div className="seller-order-items">
@@ -259,7 +288,8 @@ function SellerOrderCard({
           orderId={order.order_id}
           updating={updating}
           onStatusUpdate={onStatusUpdate}
-           onCancelOrder={onCancelOrder}
+          onCancelOrder={onCancelOrder}
+          canCancel={canCancel}
         />
 
       </div>
@@ -275,6 +305,7 @@ function StatusActions({
   updating,
   onStatusUpdate,
   onCancelOrder,
+  canCancel,
 }) {
   if (status === 'payment_pending') {
     return (
@@ -290,17 +321,17 @@ function StatusActions({
           </span>
         </div>
 
-        <button
-          className="danger-button"
-          disabled={updating}
-          onClick={() =>
-            onCancelOrder(orderId)
-          }
-        >
-          {updating
-            ? 'Cancelling...'
-            : 'Cancel Order'}
-        </button>
+        {canCancel ? (
+          <button
+            className="danger-button"
+            disabled={updating}
+            onClick={() => onCancelOrder(orderId)}
+          >
+            {updating ? 'Cancelling...' : 'Cancel Order'}
+          </button>
+        ) : (
+          <span>The customer can cancel this unpaid multi-seller order.</span>
+        )}
 
       </div>
     )

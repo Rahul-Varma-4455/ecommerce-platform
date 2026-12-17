@@ -1,4 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field
+from typing import Literal
 
 
 # --------------------------------------------------
@@ -14,6 +15,44 @@ class UserCreate(BaseModel):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+
+
+class UserProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    email: EmailStr | None = None
+
+
+class CustomerAddressCreate(BaseModel):
+    label: str = Field(default="Home", min_length=1, max_length=40)
+    recipient_name: str = Field(min_length=2, max_length=100)
+    phone: str = Field(min_length=7, max_length=30)
+    address_line1: str = Field(min_length=3, max_length=255)
+    address_line2: str | None = Field(default=None, max_length=255)
+    city: str = Field(min_length=2, max_length=100)
+    state: str = Field(min_length=2, max_length=100)
+    postal_code: str = Field(min_length=3, max_length=20)
+    country: str = Field(default="India", min_length=2, max_length=100)
+    is_default: bool = False
+
+
+class CheckoutCreate(BaseModel):
+    shipping_address: CustomerAddressCreate
+    save_address: bool = False
+    expected_total_paise: int = Field(gt=0)
+
+
+class CheckoutShippingAddressUpdate(BaseModel):
+    shipping_address: CustomerAddressCreate
+    save_address: bool = False
+
+
+class SupportTicketCreate(BaseModel):
+    subject: str = Field(min_length=3, max_length=150)
+    message: str = Field(min_length=10, max_length=3000)
+
+
+class SupportTicketStatusUpdate(BaseModel):
+    status: Literal["open", "in_progress", "resolved"]
 
 
 # --------------------------------------------------
@@ -78,10 +117,20 @@ class UserRoleUpdate(BaseModel):
 # --------------------------------------------------
 
 class ProductApprovalUpdate(BaseModel):
-    status: str = Field(
-        min_length=1,
-        max_length=20
-    )
+    status: Literal["approved", "rejected"]
+    expected_revision: int = Field(gt=0)
+    notes: str = Field(default="", max_length=2000)
+
+
+class ReviewSelection(BaseModel):
+    product_id: int = Field(gt=0)
+    expected_revision: int = Field(gt=0)
+
+
+class BulkProductReview(BaseModel):
+    status: Literal["approved", "rejected"]
+    notes: str = Field(default="", max_length=2000)
+    items: list[ReviewSelection] = Field(min_length=1, max_length=50)
 
 class ProductUpdate(BaseModel):
     name: str = Field(min_length=2, max_length=200)
