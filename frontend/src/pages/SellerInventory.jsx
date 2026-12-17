@@ -13,9 +13,13 @@ function SellerInventory() {
   const [error, setError] = useState('')
   const [savingProductId, setSavingProductId] = useState(null)
 
-  async function loadInventory() {
+  function reloadInventory() {
     setLoading(true)
     setError('')
+    return loadInventory()
+  }
+
+  async function loadInventory() {
 
     try {
       const inventoryData = await getSellerInventory()
@@ -49,7 +53,7 @@ function SellerInventory() {
         Number(reorderLevel)
       )
 
-      await loadInventory()
+      await reloadInventory()
     } catch (error) {
       setError(error.message)
     } finally {
@@ -161,7 +165,7 @@ function SellerInventory() {
 
                 return (
                   <InventoryRow
-                    key={item.product_id}
+                    key={[item.product_id, item.quantity, item.reorder_level].join('-')}
                     item={item}
                     stockStatus={stockStatus}
                     saving={
@@ -196,11 +200,6 @@ function InventoryRow({
 
   const [reorderLevel, setReorderLevel] =
     useState(item.reorder_level)
-
-  useEffect(() => {
-    setQuantity(item.quantity)
-    setReorderLevel(item.reorder_level)
-  }, [item.quantity, item.reorder_level])
 
   return (
     <tr>

@@ -11,9 +11,13 @@ function AdminProducts() {
   const [updatingProductId, setUpdatingProductId] =
     useState(null)
 
-  async function loadProducts() {
+  function reloadProducts() {
     setLoading(true)
     setError('')
+    return loadProducts()
+  }
+
+  async function loadProducts() {
 
     try {
       const data = await getAdminProducts()
@@ -39,7 +43,7 @@ function AdminProducts() {
         newStatus
       )
 
-      await loadProducts()
+      await reloadProducts()
     } catch (error) {
       setError(error.message)
     } finally {

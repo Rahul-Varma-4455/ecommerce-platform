@@ -12,9 +12,13 @@ function SellerProducts() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  async function loadProducts() {
+  function reloadProducts() {
     setLoading(true)
     setError('')
+    return loadProducts()
+  }
+
+  async function loadProducts() {
 
     try {
       const data = await getSellerProducts()
@@ -41,7 +45,7 @@ function SellerProducts() {
 
     try {
       await deleteSellerProduct(productId)
-      await loadProducts()
+      await reloadProducts()
     } catch (error) {
       setError(error.message)
     }

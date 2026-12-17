@@ -8,9 +8,13 @@ function Cart() {
   const [error, setError] = useState('')
   const [removingProductId, setRemovingProductId] = useState(null)
 
-  async function loadCart() {
+  function reloadCart() {
     setLoading(true)
     setError('')
+    return loadCart()
+  }
+
+  async function loadCart() {
 
     try {
       const data = await getCart()
@@ -32,7 +36,7 @@ function Cart() {
 
     try {
       await removeFromCart(productId)
-      await loadCart()
+      await reloadCart()
     } catch (error) {
       setError(error.message)
     } finally {
@@ -48,7 +52,7 @@ function Cart() {
 
   try {
     await updateCartItem(productId, newQuantity)
-    await loadCart()
+    await reloadCart()
   } catch (error) {
     setError(error.message)
   }

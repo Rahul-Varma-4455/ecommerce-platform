@@ -7,9 +7,13 @@ function Orders() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  async function loadOrders() {
+  function reloadOrders() {
     setLoading(true)
     setError('')
+    return loadOrders()
+  }
+
+  async function loadOrders() {
 
     try {
       const data = await getMyOrders()
@@ -34,7 +38,7 @@ function Orders() {
 
   try {
     await cancelMyOrder(orderId)
-    await loadOrders()
+    await reloadOrders()
   } catch (error) {
     setError(error.message)
   }

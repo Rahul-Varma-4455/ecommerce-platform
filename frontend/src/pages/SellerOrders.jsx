@@ -11,9 +11,13 @@ function SellerOrders() {
   const [error, setError] = useState('')
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
 
-  async function loadOrders() {
+  function reloadOrders() {
     setLoading(true)
     setError('')
+    return loadOrders()
+  }
+
+  async function loadOrders() {
 
     try {
       const data = await getSellerOrders()
@@ -42,7 +46,7 @@ function SellerOrders() {
         newStatus
       )
 
-      await loadOrders()
+      await reloadOrders()
     } catch (error) {
       setError(error.message)
     } finally {
@@ -63,7 +67,7 @@ function SellerOrders() {
 
   try {
     await cancelSellerOrder(orderId)
-    await loadOrders()
+    await reloadOrders()
   } catch (error) {
     setError(error.message)
   } finally {

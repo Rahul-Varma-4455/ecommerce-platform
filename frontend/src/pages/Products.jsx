@@ -17,9 +17,13 @@ function Products() {
   const [cartError, setCartError] = useState('')
   const [addingProductId, setAddingProductId] = useState(null)
 
-  async function loadProducts(filters = {}) {
+  function reloadProducts(filters = {}) {
     setLoading(true)
     setError('')
+    return loadProducts(filters)
+  }
+
+  async function loadProducts(filters = {}) {
 
     try {
       const data = await getProducts(filters)
@@ -28,15 +32,6 @@ function Products() {
       setError(error.message)
     } finally {
       setLoading(false)
-    }
-  }
-
-  async function loadCategories() {
-    try {
-      const data = await getCategories()
-      setCategories(data)
-    } catch (error) {
-      console.error('Failed to load categories:', error)
     }
   }
 
@@ -64,11 +59,17 @@ function Products() {
 
   useEffect(() => {
     loadProducts()
-    loadCategories()
+    let active = true
+    getCategories()
+      .then(data => {
+        if (active) setCategories(data)
+      })
+      .catch(error => console.error('Failed to load categories', error))
+    return () => { active = false }
   }, [])
 
   function handleSearch() {
-    loadProducts({
+    reloadProducts({
       search,
       categoryId,
       minPrice,
@@ -82,7 +83,7 @@ function Products() {
     setMinPrice('')
     setMaxPrice('')
 
-    loadProducts()
+    reloadProducts()
   }
 
   if (loading) {

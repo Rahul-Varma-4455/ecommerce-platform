@@ -12,6 +12,10 @@ import {
 
 function SellerProductForm() {
   const { productId } = useParams()
+  return <ProductEditor key={productId ?? 'new'} productId={productId} />
+}
+
+function ProductEditor({ productId }) {
   const navigate = useNavigate()
 
   const isEditMode = Boolean(productId)
@@ -27,63 +31,47 @@ function SellerProductForm() {
   const [imagePreview, setImagePreview] = useState('')
   const [removeImage, setRemoveImage] = useState(false)
 
-  const [loading, setLoading] = useState(isEditMode)
+  const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  async function loadCategories() {
-    const data = await getCategories()
-    setCategories(data)
-  }
-
-  async function loadProduct() {
-    const products = await getSellerProducts()
-
-    const product = products.find(
-      (item) => item.id === Number(productId)
-    )
-
-    if (!product) {
-      throw new Error('Product not found')
-    }
-
-    setName(product.name)
-    setDescription(product.description || '')
-    setPrice(product.price)
-    setCategoryId(String(product.category_id))
-    setImageUrl(product.image_url || '')
-  }
-
-  async function loadForm() {
-    setLoading(true)
-    setError('')
-
-    try {
-      await loadCategories()
-
-      if (isEditMode) {
-        await loadProduct()
-      }
-    } catch (error) {
-      setError(error.message)
-    } finally {
-      setLoading(false)
-    }
-  }
-
   useEffect(() => {
+    let active = true
+    async function loadForm() {
+      try {
+        const [categories, products] = await Promise.all([
+          getCategories(),
+          productId ? getSellerProducts() : null,
+        ])
+        if (!active) return
+        setCategories(categories)
+        if (productId) {
+          const product = products.find(item => item.id === Number(productId))
+          if (!product) throw new Error('Product not found')
+          setName(product.name)
+          setDescription(product.description || '')
+          setPrice(product.price)
+          setCategoryId(String(product.category_id))
+          setImageUrl(product.image_url || '')
+        }
+      } catch (error) {
+        if (active) setError(error.message)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
     loadForm()
+    return () => { active = false }
   }, [productId])
 
   useEffect(() => {
-    if (!imageFile) {
-      setImagePreview('')
-      return undefined
-    }
-    const previewUrl = URL.createObjectURL(imageFile)
-    setImagePreview(previewUrl)
-    return () => URL.revokeObjectURL(previewUrl)
-  }, [imageFile])
+    if (imagePreview) return () => URL.revokeObjectURL(imagePreview)
+  }, [imagePreview])
+
+  function selectImage(file) {
+    setImageFile(file)
+    setImagePreview(file ? URL.createObjectURL(file) : '')
+  }
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -280,7 +268,7 @@ function SellerProductForm() {
                   className="image-remove-button"
                   onClick={() => {
                     if (imageFile) {
-                      setImageFile(null)
+                      selectImage(null)
                     } else {
                       setRemoveImage(true)
                     }
@@ -299,7 +287,7 @@ function SellerProductForm() {
                 accept="image/jpeg,image/png,image/gif,image/webp"
                 onChange={(event) => {
                   const nextFile = event.target.files?.[0] || null
-                  setImageFile(nextFile)
+                  selectImage(nextFile)
                   if (nextFile) setRemoveImage(false)
                   event.target.value = ''
                 }}

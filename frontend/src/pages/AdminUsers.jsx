@@ -11,9 +11,13 @@ function AdminUsers() {
   const [error, setError] = useState('')
   const [updatingUserId, setUpdatingUserId] = useState(null)
 
-  async function loadUsers() {
+  function reloadUsers() {
     setLoading(true)
     setError('')
+    return loadUsers()
+  }
+
+  async function loadUsers() {
 
     try {
       const data = await getAdminUsers()
@@ -49,7 +53,7 @@ function AdminUsers() {
 
     try {
       await updateUserRole(userId, newRole)
-      await loadUsers()
+      await reloadUsers()
     } catch (error) {
       setError(error.message)
     } finally {
@@ -90,7 +94,7 @@ function AdminUsers() {
 
   try {
     await updateUserStatus(userId, newStatus)
-    await loadUsers()
+    await reloadUsers()
   } catch (error) {
     setError(error.message)
   } finally {

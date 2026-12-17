@@ -10,9 +10,13 @@ function AdminAnalytics() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  async function loadAnalytics() {
+  function reloadAnalytics() {
     setLoading(true)
     setError('')
+    return loadAnalytics()
+  }
+
+  async function loadAnalytics() {
 
     try {
       const [dashboardData, revenueData] = await Promise.all([
@@ -77,7 +81,7 @@ function AdminAnalytics() {
 
         <button
           className="analytics-refresh-button"
-          onClick={loadAnalytics}
+          onClick={reloadAnalytics}
         >
           Try Again
         </button>
@@ -104,7 +108,7 @@ function AdminAnalytics() {
 
         <button
           className="analytics-refresh-button"
-          onClick={loadAnalytics}
+          onClick={reloadAnalytics}
         >
           Refresh Data
         </button>
