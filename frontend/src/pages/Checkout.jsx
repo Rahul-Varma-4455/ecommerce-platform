@@ -10,7 +10,15 @@ import {
   cancelPayment,
 } from '../services/api'
 
+import { loadCheckout } from '../services/checkout'
+
 function Checkout() {
+  const [searchParams] = useSearchParams()
+  const retryId = searchParams.get('retry')
+  return <CheckoutSession key={retryId === null ? 'cart' : `retry-${retryId}`} retryId={retryId} />
+}
+
+function CheckoutSession({ retryId }) {
   const [cart, setCart] = useState(null)
   const [loading, setLoading] = useState(true)
   const [placingOrder, setPlacingOrder] = useState(false)
@@ -18,117 +26,23 @@ function Checkout() {
   const [pendingOrder, setPendingOrder] = useState(null)
 
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const retryOrderId = searchParams.get('retry')
-
-  async function loadCart() {
-  setLoading(true)
-  setError('')
-
-  try {
-    // Existing unpaid order retry
-    if (retryOrderId) {
-      const data = await getMyOrders()
-
-      const existingOrder = data.orders.find(
-        (order) =>
-          order.order_id === Number(retryOrderId)
-      )
-
-      if (!existingOrder) {
-        throw new Error(
-          'Order not found'
-        )
-      }
-
-      if (
-        existingOrder.status !==
-        'payment_pending'
-      ) {
-        throw new Error(
-          'This order is no longer waiting for payment.'
-        )
-      }
-
-      setCart({
-        items: existingOrder.items.map(
-          (item) => ({
-            product_id: item.product_id,
-            product_name: item.product_name,
-            quantity: item.quantity,
-            price: item.price_at_purchase,
-            subtotal: item.subtotal,
-          })
-        ),
-        total: existingOrder.total_amount,
-      })
-
-      setPendingOrder({
-        orderId: existingOrder.order_id,
-        totalAmount: existingOrder.total_amount,
-      })
-
-      return
-    }
-
-    // Normal checkout flow
-    const data = await getCart()
-    setCart(data)
-
-  } catch (error) {
-    setError(error.message)
-  } finally {
-    setLoading(false)
-  }
-}
-
-
-
-async function loadRetryOrder(orderId) {
-  setLoading(true)
-  setError('')
-
-  try {
-    const data = await getMyOrders()
-
-    const existingOrder = data.orders.find(
-      (order) =>
-        order.order_id === Number(orderId)
-    )
-
-    if (!existingOrder) {
-      throw new Error(
-        'Order not found'
-      )
-    }
-
-    if (
-      existingOrder.status !==
-      'payment_pending'
-    ) {
-      throw new Error(
-        'This order cannot be paid again'
-      )
-    }
-
-    setPendingOrder({
-      orderId: existingOrder.order_id,
-      totalAmount: existingOrder.total_amount,
-    })
-  } catch (error) {
-    setError(error.message)
-  } finally {
-    setLoading(false)
-  }
-}
 
   useEffect(() => {
-  if (retryOrderId) {
-    loadRetryOrder(retryOrderId)
-  } else {
-    loadCart()
-  }
-}, [retryOrderId])
+    let active = true
+    loadCheckout(retryId, { getCart, getMyOrders })
+      .then(({ cart, pendingOrder }) => {
+        if (!active) return
+        setCart(cart)
+        setPendingOrder(pendingOrder)
+      })
+      .catch(error => {
+        if (active) setError(error.message)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [retryId])
 
   async function handlePlaceOrder() {
   setPlacingOrder(true)

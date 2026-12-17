@@ -9,6 +9,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select,func
 
+from backend.money import to_paise
 from backend.auth import create_access_token, decode_access_token
 from backend.database import SessionLocal
 from backend.models import User, Product,Category, Inventory,Cart,CartItem,Order,OrderItem,Payment
@@ -364,14 +365,12 @@ def create_payment(
                 "razorpay": {
                     "key_id": os.getenv("RAZORPAY_KEY_ID"),
                     "order_id": existing_payment.gateway_order_id,
-                    "amount": int(float(existing_payment.amount) * 100),
+                    "amount": to_paise(existing_payment.amount),
                     "currency": "INR"
                 }
             }
 
-        amount_in_paise = int(
-            float(order.total_amount) * 100
-        )
+        amount_in_paise = to_paise(order.total_amount)
 
         razorpay_order = razorpay_client.order.create({
             "amount": amount_in_paise,
@@ -447,6 +446,11 @@ def verify_payment(
         if payment.status == "success":
             return {
                 "message": "Payment already verified",
+                "order": {
+                    "id": order.id,
+                    "status": order.status,
+                    "total_amount": float(order.total_amount),
+                },
                 "payment": {
                     "id": payment.id,
                     "order_id": order.id,

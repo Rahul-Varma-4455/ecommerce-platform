@@ -171,23 +171,6 @@ function groupOrders(orderRows) {
   return Array.from(orderMap.values())
 }
 
-function formatOrderStatus(status) {
-  const statusLabels = {
-    payment_pending: 'Payment Pending',
-    placed: 'Placed',
-    confirmed: 'Confirmed',
-    shipped: 'Shipped',
-    delivered: 'Delivered',
-     cancelled: 'Cancelled'
-  }
-
-  return (
-    labels[status] ||
-    'Unknown Status'
-  )
-}
-
-
 function SellerOrderCard({
   order,
   updating,
