@@ -11,10 +11,12 @@ from sqlalchemy import select,func
 
 from backend.auth import create_access_token, decode_access_token
 from backend.database import SessionLocal
-from backend.models import User, CustomerAddress, SupportTicket, Product,Category, Inventory,Cart,CartItem,Order,OrderItem,Payment
-from backend.schemas import UserCreate, UserLogin, UserProfileUpdate, CustomerAddressCreate, CheckoutCreate, SupportTicketCreate, SupportTicketStatusUpdate, ProductCreate,InventoryCreate,InventoryUpdate,CartItemCreate,OrderStatusUpdate,UserRoleUpdate,ProductApprovalUpdate,ProductUpdate,ProductCreate,CartItemUpdate,UserStatusUpdate,PaymentCreate,PaymentVerify,PaymentCancel
+from backend.models import User, CustomerAddress, SupportTicket, Product, Category, Inventory, Cart, CartItem, Order, OrderFulfillment, OrderItem, Payment
+from backend.schemas import UserCreate, UserLogin, UserProfileUpdate, CustomerAddressCreate, CheckoutCreate, CheckoutShippingAddressUpdate, SupportTicketCreate, SupportTicketStatusUpdate, ProductCreate,InventoryCreate,InventoryUpdate,CartItemCreate,OrderStatusUpdate,UserRoleUpdate,ProductApprovalUpdate,ProductUpdate,ProductCreate,CartItemUpdate,UserStatusUpdate,PaymentCreate,PaymentVerify,PaymentCancel
 from backend.security import hash_password, verify_password
 from backend.payment_service import razorpay_client
+from backend.product_reviews import build_review_router, resubmit
+from backend.models import ProductReviewVersion, ProductReviewDecision
 
 app = FastAPI()
 
@@ -47,10 +49,32 @@ def product_image_extension(contents: bytes, content_type: str | None) -> str:
 def remove_product_image(image_url: str | None) -> None:
     if not image_url or not image_url.startswith("/uploads/products/"):
         return
+    with SessionLocal() as session:
+        if session.scalar(select(ProductReviewVersion.id).where(ProductReviewVersion.image_url == image_url).limit(1)):
+            return
     filename = Path(image_url).name
     image_path = PRODUCT_IMAGE_DIR / filename
     if image_path.parent == PRODUCT_IMAGE_DIR:
         image_path.unlink(missing_ok=True)
+
+
+def aggregate_order_status(current_status: str, fulfillments: list[OrderFulfillment]) -> str:
+    if current_status in {"payment_pending", "cancelled"}:
+        return current_status
+
+    statuses = [fulfillment.status for fulfillment in fulfillments]
+    active_statuses = [status for status in statuses if status != "cancelled"]
+    if not active_statuses:
+        return "cancelled" if statuses else current_status
+    if "payment_pending" in active_statuses:
+        return "payment_pending"
+    if "placed" in active_statuses:
+        return "placed"
+    if all(status == "delivered" for status in active_statuses):
+        return "delivered"
+    if all(status in {"shipped", "delivered"} for status in active_statuses):
+        return "shipped"
+    return "confirmed"
 
 # app.add_middleware(
 #     CORSMiddleware,
@@ -531,7 +555,7 @@ def create_payment(
             select(Order).where(
                 Order.id == payment_data.order_id,
                 Order.user_id == current_user.id
-            )
+            ).with_for_update()
         )
 
         if not order:
@@ -540,10 +564,16 @@ def create_payment(
                 detail="Order not found"
             )
 
+        if order.status != "payment_pending":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This order is no longer awaiting payment.",
+            )
+
         existing_payment = session.scalar(
             select(Payment).where(
                 Payment.order_id == order.id
-            )
+            ).with_for_update()
         )
 
         if existing_payment:
@@ -566,14 +596,12 @@ def create_payment(
                 "razorpay": {
                     "key_id": os.getenv("RAZORPAY_KEY_ID"),
                     "order_id": existing_payment.gateway_order_id,
-                    "amount": int(float(existing_payment.amount) * 100),
+                    "amount": int(existing_payment.amount * 100),
                     "currency": "INR"
                 }
             }
 
-        amount_in_paise = int(
-            float(order.total_amount) * 100
-        )
+        amount_in_paise = int(order.total_amount * 100)
 
         razorpay_order = razorpay_client.order.create({
             "amount": amount_in_paise,
@@ -623,7 +651,7 @@ def verify_payment(
             select(Order).where(
                 Order.id == payment_data.order_id,
                 Order.user_id == current_user.id
-            )
+            ).with_for_update()
         )
 
         if not order:
@@ -636,7 +664,7 @@ def verify_payment(
         payment = session.scalar(
             select(Payment).where(
                 Payment.order_id == order.id
-            )
+            ).with_for_update()
         )
 
         if not payment:
@@ -656,6 +684,12 @@ def verify_payment(
                     "gateway_payment_id": payment.gateway_payment_id
                 }
             }
+
+        if order.status != "payment_pending":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This order is no longer awaiting payment.",
+            )
 
         # Verify that the Razorpay order ID matches our database
         if payment.gateway_order_id != payment_data.razorpay_order_id:
@@ -681,7 +715,90 @@ def verify_payment(
                 detail="Payment verification failed"
             )
 
-        # Payment is genuine
+        # A valid checkout signature proves the callback is authentic, but
+        # fulfillment must wait until Razorpay confirms the captured payment.
+        expected_amount_paise = int(order.total_amount * 100)
+        if int(payment.amount * 100) != expected_amount_paise:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The payment amount does not match the order.",
+            )
+
+        try:
+            gateway_payment = razorpay_client.payment.fetch(
+                payment_data.razorpay_payment_id
+            )
+
+            if gateway_payment.get("id") != payment_data.razorpay_payment_id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Razorpay returned a different payment.",
+                )
+
+            if gateway_payment.get("order_id") != payment.gateway_order_id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="The payment does not belong to this Razorpay order.",
+                )
+
+            if (
+                gateway_payment.get("amount") != expected_amount_paise
+                or gateway_payment.get("currency") != "INR"
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="The payment amount or currency does not match the order.",
+                )
+
+            if gateway_payment.get("status") == "authorized":
+                gateway_payment = razorpay_client.payment.capture(
+                    payment_data.razorpay_payment_id,
+                    expected_amount_paise,
+                    {"currency": "INR"},
+                )
+
+            if (
+                gateway_payment.get("id") != payment_data.razorpay_payment_id
+                or gateway_payment.get("order_id") != payment.gateway_order_id
+                or gateway_payment.get("amount") != expected_amount_paise
+                or gateway_payment.get("currency") != "INR"
+                or gateway_payment.get("status") != "captured"
+                or gateway_payment.get("captured") is not True
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "Razorpay has not confirmed a captured payment "
+                        "for the full order amount."
+                    ),
+                )
+
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    "Razorpay could not confirm the payment status. "
+                    "Retry verification shortly."
+                ),
+            )
+
+        # Persist success only after Razorpay confirms the exact captured amount.
+        fulfillments = session.scalars(
+            select(OrderFulfillment)
+            .where(OrderFulfillment.order_id == order.id)
+            .with_for_update()
+        ).all()
+        if not fulfillments:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="No seller fulfillment is associated with this order.",
+            )
+        for fulfillment in fulfillments:
+            if fulfillment.status == "payment_pending":
+                fulfillment.status = "confirmed"
+
         payment.gateway_payment_id = (
             payment_data.razorpay_payment_id
         )
@@ -689,7 +806,7 @@ def verify_payment(
         payment.status = "success"
 
         # Mark the ShopSphere order as confirmed
-        order.status = "confirmed"
+        order.status = aggregate_order_status("confirmed", fulfillments)
 
         session.commit()
 
@@ -725,7 +842,7 @@ def cancel_payment(
             select(Order).where(
                 Order.id == payment_data.order_id,
                 Order.user_id == current_user.id
-            )
+            ).with_for_update()
         )
 
         if not order:
@@ -734,10 +851,16 @@ def cancel_payment(
                 detail="Order not found"
             )
 
+        if order.status != "payment_pending":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This order is no longer awaiting payment.",
+            )
+
         payment = session.scalar(
             select(Payment).where(
                 Payment.order_id == order.id
-            )
+            ).with_for_update()
         )
 
         if not payment:
@@ -871,7 +994,7 @@ async def upload_seller_product_image(
     extension = product_image_extension(contents, image.content_type)
 
     with SessionLocal() as session:
-        product = session.get(Product, product_id)
+        product = session.scalar(select(Product).where(Product.id == product_id).with_for_update())
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -888,6 +1011,7 @@ async def upload_seller_product_image(
         old_image_url = product.image_url
         image_path.write_bytes(contents)
         product.image_url = f"/uploads/products/{filename}"
+        resubmit(product)
         try:
             session.commit()
             session.refresh(product)
@@ -906,7 +1030,7 @@ def delete_seller_product_image(
     current_user: User = Depends(require_role("seller")),
 ):
     with SessionLocal() as session:
-        product = session.get(Product, product_id)
+        product = session.scalar(select(Product).where(Product.id == product_id).with_for_update())
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -919,6 +1043,7 @@ def delete_seller_product_image(
             )
         old_image_url = product.image_url
         product.image_url = None
+        resubmit(product)
         session.commit()
         remove_product_image(old_image_url)
         return {"message": "Product image removed successfully"}
@@ -1312,6 +1437,13 @@ def get_seller_products(
             .order_by(Product.id)
         ).all()
 
+        decisions = dict(session.execute(
+            select(Product.id, ProductReviewDecision.notes)
+            .join(ProductReviewVersion, (ProductReviewVersion.product_id == Product.id) &
+                  (ProductReviewVersion.revision == Product.review_revision))
+            .join(ProductReviewDecision, ProductReviewDecision.version_id == ProductReviewVersion.id)
+            .where(Product.seller_id == current_user.id)
+        ).all())
         return [
             {
                 "id": product.id,
@@ -1321,6 +1453,8 @@ def get_seller_products(
                 "category_id": product.category_id,
                 "image_url": product.image_url,
                 "approval_status": product.approval_status,
+                "review_notes": decisions.get(product.id),
+                "is_active": product.is_active,
                 "created_at": product.created_at,
                 "updated_at": product.updated_at
             }
@@ -1338,7 +1472,7 @@ def update_seller_product(
 ):
     with SessionLocal() as session:
 
-        product = session.get(Product, product_id)
+        product = session.scalar(select(Product).where(Product.id == product_id).with_for_update())
 
         if not product:
             raise HTTPException(
@@ -1368,7 +1502,7 @@ def update_seller_product(
         product.price = product_data.price
         product.category_id = product_data.category_id
         # Any seller edit requires admin re-approval
-        product.approval_status = "pending"
+        resubmit(product)
 
         session.commit()
         session.refresh(product)
@@ -1398,7 +1532,7 @@ def delete_seller_product(
 ):
     with SessionLocal() as session:
 
-        product = session.get(Product, product_id)
+        product = session.scalar(select(Product).where(Product.id == product_id).with_for_update())
 
         if not product:
             raise HTTPException(
@@ -1797,9 +1931,10 @@ def place_order(
 
             for cart_item in cart_items:
 
-                product = session.get(
-                    Product,
-                    cart_item.product_id
+                product = session.scalar(
+                    select(Product)
+                    .where(Product.id == cart_item.product_id)
+                    .with_for_update()
                 )
 
                 if not product:
@@ -1808,6 +1943,15 @@ def place_order(
                         detail=(
                             f"Product {cart_item.product_id} "
                             "not found"
+                        ),
+                    )
+
+                if not product.is_active or product.approval_status != "approved":
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=(
+                            "A product in your cart is no longer available. "
+                            "Update your cart and try again."
                         ),
                     )
 
@@ -1858,6 +2002,16 @@ def place_order(
                     }
                 )
 
+            current_total_paise = int(total_amount * 100)
+            if current_total_paise != checkout_data.expected_total_paise:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "The cart total changed. Review your cart and "
+                        "try again."
+                    ),
+                )
+
             # ------------------------------------------
             # 4. Create the order
             # ------------------------------------------
@@ -1897,6 +2051,20 @@ def place_order(
             # Generate order ID
             session.flush()
 
+            seller_fulfillments = {}
+            for seller_id in sorted({
+                item_data["product"].seller_id
+                for item_data in order_items_data
+            }):
+                fulfillment = OrderFulfillment(
+                    order_id=new_order.id,
+                    seller_id=seller_id,
+                    status="payment_pending",
+                )
+                session.add(fulfillment)
+                seller_fulfillments[seller_id] = fulfillment
+            session.flush()
+
             # ------------------------------------------
             # 5. Create order items
             #    and reduce inventory
@@ -1906,6 +2074,9 @@ def place_order(
 
                 order_item = OrderItem(
                     order_id=new_order.id,
+                    fulfillment_id=seller_fulfillments[
+                        item_data["product"].seller_id
+                    ].id,
                     product_id=item_data["product"].id,
                     quantity=item_data["quantity"],
                     price_at_purchase=item_data["price"],
@@ -1959,7 +2130,7 @@ def place_order(
 @app.patch("/orders/{order_id}/shipping-address")
 def update_pending_order_shipping_address(
     order_id: int,
-    checkout_data: CheckoutCreate,
+    checkout_data: CheckoutShippingAddressUpdate,
     current_user: User = Depends(require_role("customer")),
 ):
     with SessionLocal() as session:
@@ -2040,6 +2211,10 @@ def get_my_orders(
                     Product,
                     item.product_id
                 )
+                fulfillment = session.get(
+                    OrderFulfillment,
+                    item.fulfillment_id,
+                )
 
                 items.append({
                     "product_id": item.product_id,
@@ -2054,6 +2229,9 @@ def get_my_orders(
                     ),
                     "subtotal": float(
                         item.subtotal
+                    ),
+                    "fulfillment_status": (
+                        fulfillment.status if fulfillment else "unknown"
                     ),
                 })
 
@@ -2113,7 +2291,7 @@ def cancel_my_order(
             payment = session.scalar(
                 select(Payment).where(
                     Payment.order_id == order.id
-                )
+                ).with_for_update()
             )
 
             if payment and payment.status == "success":
@@ -2121,6 +2299,13 @@ def cancel_my_order(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="A successful payment cannot be cancelled"
                 )
+
+            fulfillments = session.scalars(
+                select(OrderFulfillment)
+                .where(OrderFulfillment.order_id == order.id)
+                .order_by(OrderFulfillment.id)
+                .with_for_update()
+            ).all()
 
             # Release the inventory reserved by this order.
             order_items = session.scalars(
@@ -2152,6 +2337,9 @@ def cancel_my_order(
                 inventory.quantity += item.quantity
 
             order.status = "cancelled"
+
+            for fulfillment in fulfillments:
+                fulfillment.status = "cancelled"
 
             if payment:
                 payment.status = "cancelled"
@@ -2210,30 +2398,21 @@ def seller_cancel_order(
                     )
                 )
 
-            order_items = session.scalars(
-                select(OrderItem).where(
-                    OrderItem.order_id == order.id
-                )
+            fulfillments = session.scalars(
+                select(OrderFulfillment)
+                .where(OrderFulfillment.order_id == order.id)
+                .order_by(OrderFulfillment.id)
+                .with_for_update()
             ).all()
-
-            seller_owns_order = False
-
-            for item in order_items:
-
-                product = session.get(
-                    Product,
-                    item.product_id
-                )
-
-                if (
-                    product
-                    and product.seller_id
-                    == current_user.id
-                ):
-                    seller_owns_order = True
-                    break
-
-            if not seller_owns_order:
+            seller_fulfillment = next(
+                (
+                    fulfillment
+                    for fulfillment in fulfillments
+                    if fulfillment.seller_id == current_user.id
+                ),
+                None,
+            )
+            if not seller_fulfillment:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=(
@@ -2242,10 +2421,25 @@ def seller_cancel_order(
                     )
                 )
 
+            if len(fulfillments) > 1:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "A seller cannot cancel a multi-seller order. "
+                        "The customer can cancel the unpaid order."
+                    ),
+                )
+
+            order_items = session.scalars(
+                select(OrderItem).where(
+                    OrderItem.fulfillment_id == seller_fulfillment.id
+                )
+            ).all()
+
             payment = session.scalar(
                 select(Payment).where(
                     Payment.order_id == order.id
-                )
+                ).with_for_update()
             )
 
             if payment and payment.status == "success":
@@ -2278,6 +2472,7 @@ def seller_cancel_order(
                 inventory.quantity += item.quantity
 
             order.status = "cancelled"
+            seller_fulfillment.status = "cancelled"
 
             if payment:
                 payment.status = "cancelled"
@@ -2316,71 +2511,52 @@ def get_seller_orders(
     )
 ):
     with SessionLocal() as session:
-
-        products = session.scalars(
-            select(Product)
-            .where(
-                Product.seller_id == current_user.id
-            )
+        fulfillments = session.scalars(
+            select(OrderFulfillment)
+            .where(OrderFulfillment.seller_id == current_user.id)
+            .order_by(OrderFulfillment.id.desc())
         ).all()
-
-        product_ids = [
-            product.id
-            for product in products
-        ]
-
-        if not product_ids:
-            return {
-                "orders": []
-            }
-
-        order_items = session.scalars(
-            select(OrderItem)
-            .where(
-                OrderItem.product_id.in_(product_ids)
-            )
-        ).all()
-
         result = []
+        for fulfillment in fulfillments:
+            order = session.get(Order, fulfillment.order_id)
+            customer = session.get(User, order.user_id) if order else None
+            if not order or not customer:
+                continue
 
-        for item in order_items:
-
-            order = session.get(
-                Order,
-                item.order_id
+            fulfillment_count = session.scalar(
+                select(func.count())
+                .select_from(OrderFulfillment)
+                .where(OrderFulfillment.order_id == order.id)
+            ) or 0
+            can_cancel = (
+                order.status == "payment_pending"
+                and fulfillment_count == 1
             )
-
-            product = session.get(
-                Product,
-                item.product_id
-            )
-
-            customer = session.get(
-                User,
-                order.user_id
-            )
-
-            result.append({
-                "order_id": order.id,
-                "customer": {
-                    "id": customer.id,
-                    "name": customer.name,
-                    "email": customer.email,
-                },
-                "product": {
-                    "id": product.id,
-                    "name": product.name,
-                },
-                "quantity": item.quantity,
-                "price_at_purchase": float(
-                    item.price_at_purchase
-                ),
-                "subtotal": float(
-                    item.subtotal
-                ),
-                "order_status": order.status,
-                "shipping_address": order.shipping_address,
-            })
+            order_items = session.scalars(
+                select(OrderItem)
+                .where(OrderItem.fulfillment_id == fulfillment.id)
+            ).all()
+            for item in order_items:
+                product = session.get(Product, item.product_id)
+                result.append({
+                    "order_id": order.id,
+                    "customer": {
+                        "id": customer.id,
+                        "name": customer.name,
+                        "email": customer.email,
+                    },
+                    "product": {
+                        "id": item.product_id,
+                        "name": product.name if product else "Unavailable product",
+                    },
+                    "quantity": item.quantity,
+                    "price_at_purchase": float(item.price_at_purchase),
+                    "subtotal": float(item.subtotal),
+                    "order_status": fulfillment.status,
+                    "order_total_status": order.status,
+                    "can_cancel": can_cancel,
+                    "shipping_address": order.shipping_address,
+                })
 
         return {
             "orders": result
@@ -2414,10 +2590,10 @@ def update_order_status(
         )
 
     with SessionLocal() as session:
-
-        order = session.get(
-            Order,
-            order_id
+        order = session.scalar(
+            select(Order)
+            .where(Order.id == order_id)
+            .with_for_update()
         )
 
         if not order:
@@ -2426,33 +2602,27 @@ def update_order_status(
                 detail="Order not found"
             )
 
-        order_items = session.scalars(
-            select(OrderItem)
+        fulfillment = session.scalar(
+            select(OrderFulfillment)
             .where(
-                OrderItem.order_id == order.id
+                OrderFulfillment.order_id == order.id,
+                OrderFulfillment.seller_id == current_user.id,
             )
-        ).all()
-
-        seller_owns_order = False
-
-        for item in order_items:
-
-            product = session.get(
-                Product,
-                item.product_id
-            )
-
-            if (
-                product
-                and product.seller_id == current_user.id
-            ):
-                seller_owns_order = True
-                break
-
-        if not seller_owns_order:
+            .with_for_update()
+        )
+        if not fulfillment:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to update this order"
+            )
+
+        payment = session.scalar(
+            select(Payment).where(Payment.order_id == order.id)
+        )
+        if not payment or payment.status != "success":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Payment must be successful before fulfillment",
             )
 
         status_flow = {
@@ -2460,41 +2630,36 @@ def update_order_status(
             "placed": ["confirmed"],
             "confirmed": ["shipped"],
             "shipped": ["delivered"],
-            "delivered": []
+            "delivered": [],
+            "cancelled": [],
         }
-        if new_status == "confirmed":
-           payment = session.scalar(
-               select(Payment).where(
-                   Payment.order_id == order.id
-                )
-            )
-
-           if not payment or payment.status != "success":
-              raise HTTPException(
-                  status_code=status.HTTP_400_BAD_REQUEST,
-                  detail="Payment must be successful before confirming the order"
-              )
-
-           
-        if new_status not in status_flow[order.status]:
+        if new_status not in status_flow.get(fulfillment.status, []):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
-                    f"Cannot change order status "
-                    f"from '{order.status}' to '{new_status}'"
+                    f"Cannot change fulfillment status "
+                    f"from '{fulfillment.status}' to '{new_status}'"
                 )
             )
 
-        order.status = new_status
+        fulfillment.status = new_status
+        fulfillments = session.scalars(
+            select(OrderFulfillment).where(
+                OrderFulfillment.order_id == order.id
+            )
+        ).all()
+        order.status = aggregate_order_status(order.status, fulfillments)
 
         session.commit()
         session.refresh(order)
+        session.refresh(fulfillment)
 
         return {
             "message": "Order status updated successfully",
             "order": {
                 "id": order.id,
-                "status": order.status
+                "status": order.status,
+                "fulfillment_status": fulfillment.status,
             }
         }
 
@@ -2523,8 +2688,18 @@ def get_admin_orders(
             items = []
             for item in order_items:
                 product = session.get(Product, item.product_id)
+                fulfillment = session.get(OrderFulfillment, item.fulfillment_id)
+                seller = (
+                    session.get(User, fulfillment.seller_id)
+                    if fulfillment
+                    else None
+                )
                 items.append({
                     "product_name": product.name if product else "Unavailable product",
+                    "seller_name": seller.name if seller else "Unknown seller",
+                    "fulfillment_status": (
+                        fulfillment.status if fulfillment else "unknown"
+                    ),
                     "quantity": item.quantity,
                     "subtotal": float(item.subtotal),
                 })
@@ -2821,69 +2996,6 @@ def update_user_role(
             }
         }
 
-@app.get("/admin/products")
-def get_all_products(
-    skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=20, ge=1, le=100),
-    current_user: User = Depends(require_role("admin"))
-):
-    with SessionLocal() as session:
-
-        # Count total products
-        total = session.scalar(
-            select(func.count()).select_from(Product)
-        )
-
-        # Get only the requested page
-        rows = session.execute(
-            select(
-                Product,
-                Category.name.label("category_name"),
-                User.id.label("seller_id"),
-                User.name.label("seller_name"),
-                User.email.label("seller_email")
-            )
-            .join(Category, Product.category_id == Category.id)
-            .join(User, Product.seller_id == User.id)
-            .order_by(Product.id)
-            .offset(skip)
-            .limit(limit)
-        ).all()
-
-        products = []
-
-        for product, category_name, seller_id, seller_name, seller_email in rows:
-            products.append({
-                "id": product.id,
-                "name": product.name,
-                "description": product.description,
-                "price": float(product.price),
-                "approval_status": product.approval_status,
-                "category": category_name,
-                "created_at": product.created_at,
-                "updated_at": product.updated_at,
-                "seller": {
-                    "id": seller_id,
-                    "name": seller_name,
-                    "email": seller_email
-                },
-                
-
-            })
-
-        has_next = skip + limit < total
-
-        return {
-            "products": products,
-            "pagination": {
-                "skip": skip,
-                "limit": limit,
-                "total": total,
-                "has_next": has_next
-            }
-        }
-
-
 @app.put("/admin/users/{user_id}/status")
 def update_user_status(
     user_id: int,
@@ -2963,60 +3075,4 @@ def update_user_status(
 # ADMIN PRODUCT APPROVAL
 # --------------------------------------------------
 
-@app.put("/admin/products/{product_id}/approval")
-def update_product_approval(
-    product_id: int,
-    approval_data: ProductApprovalUpdate,
-    current_user: User = Depends(
-        require_role("admin")
-    )
-):
-    allowed_statuses = {
-        "approved",
-        "rejected"
-    }
-
-    new_status = approval_data.status.lower()
-
-    if new_status not in allowed_statuses:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid approval status. Use approved or rejected"
-        )
-
-    with SessionLocal() as session:
-
-        product = session.get(
-            Product,
-            product_id
-        )
-
-        if not product:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Product not found"
-            )
-
-        if product.approval_status != "pending":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Product is already "
-                    f"{product.approval_status}"
-                )
-            )
-
-        product.approval_status = new_status
-
-        session.commit()
-        session.refresh(product)
-
-        return {
-            "message": "Product approval status updated",
-            "product": {
-                "id": product.id,
-                "name": product.name,
-                "approval_status": product.approval_status
-            }
-        }
-
+app.include_router(build_review_router(require_role))

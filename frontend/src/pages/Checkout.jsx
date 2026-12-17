@@ -158,7 +158,15 @@ function Checkout() {
       const shippingAddress = getShippingAddress()
       validateShippingAddress(shippingAddress)
       const savedAddress = addresses.some((address) => String(address.id) === selectedAddressId)
-      const orderData = await placeOrder(shippingAddress, !savedAddress && saveAddress)
+      const expectedTotalPaise = cart.items.reduce(
+        (total, item) => total + Math.round(Number(item.price) * 100) * item.quantity,
+        0
+      )
+      const orderData = await placeOrder(
+        shippingAddress,
+        !savedAddress && saveAddress,
+        expectedTotalPaise
+      )
 
       orderId = orderData.order.id
       totalAmount = orderData.order.total_amount

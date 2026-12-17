@@ -1,0 +1,40 @@
+.review-workspace { max-width: 1400px; margin: 0 auto; padding: 28px 20px; }
+.review-workspace button, .review-panel button { cursor: pointer; border-radius: 7px; padding: 9px 13px; border: 1px solid #cbd8ce; }
+.review-workspace button:disabled, .review-panel button:disabled { cursor: not-allowed; opacity: .55; }
+.review-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.review-tabs button { background: white; color: #28513b; text-transform: capitalize; }
+.review-tabs button[aria-pressed="true"] { background: #28513b; color: white; }
+.review-context, .review-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 15px; border: 1px solid #cadbd0; background: #eef5ef; border-radius: 9px; }
+.review-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin: 20px 0; padding: 18px; background: #f4f7f3; border-radius: 10px; }
+.review-filters label, .review-pagination label, .review-decision label { display: flex; flex-direction: column; gap: 7px; font-size: 13px; font-weight: 600; }
+.review-filters input, .review-filters select, .review-pagination select, .review-decision textarea { padding: 9px; border: 1px solid #b9c9be; border-radius: 6px; font: inherit; background: white; color: #203d2d; }
+.review-help { color: #53655a; font-size: 13px; line-height: 1.6; }
+.review-notice { background: #edf5ef; border: 1px solid #b4cdbb; padding: 14px; border-radius: 8px; line-height: 1.6; }
+.review-table-wrap { overflow-x: auto; background: white; margin-top: 16px; border: 1px solid #dae3dc; border-radius: 10px; min-height: 140px; }
+.review-table-wrap > p { padding: 24px; }
+.review-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+.review-table th { background: #f3f6f2; font-size: 12px; color: #455e4d; }
+.review-table td, .review-table th { padding: 14px 12px; border-bottom: 1px solid #e5eae6; vertical-align: middle; }
+.review-table small { display: block; margin-top: 5px; color: #607366; }
+.review-product-cell { display: flex; align-items: center; gap: 10px; min-width: 170px; }
+.review-product-cell img { width: 44px; height: 44px; object-fit: contain; border-radius: 5px; }
+.review-row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.review-empty { text-align: center; padding: 40px 20px; }
+.review-pagination { display: flex; gap: 15px; align-items: center; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
+.review-pagination label { margin-right: auto; }
+.review-panel { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(650px, 100vw); max-width: 100vw; border: 0; padding: 26px; overflow-y: auto; box-sizing: border-box; color: #263d2e; background: #fff; box-shadow: -10px 0 40px #0002; }
+.review-panel::backdrop { background: #14251b88; }
+.review-panel header { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+.review-panel h2 { font-size: 22px; }
+.review-panel h3 { margin-top: 18px; }
+.review-detail-image { display: block; width: 100%; max-height: 280px; object-fit: contain; margin-top: 20px; background: #f6f7f5; }
+.review-facts { display: grid; grid-template-columns: 145px 1fr; gap: 12px; margin: 24px 0; }
+.review-facts dt { color: #607366; }
+.review-facts dd { margin: 0; overflow-wrap: anywhere; }
+.review-description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.review-decision { border-top: 1px solid #d6e0d9; margin-top: 24px; padding-top: 20px; }
+.review-decision textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.review-decision small { display: block; margin: 8px 0 18px; }
+.review-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+.review-workspace :focus-visible, .review-panel :focus-visible { outline: 3px solid #47886b; outline-offset: 3px; }
+@media (max-width: 620px) { .review-workspace { padding: 18px 10px; } .review-filters label { width: 100%; } .review-panel { padding: 18px; } .review-facts { grid-template-columns: 110px 1fr; } }

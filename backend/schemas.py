@@ -38,6 +38,12 @@ class CustomerAddressCreate(BaseModel):
 class CheckoutCreate(BaseModel):
     shipping_address: CustomerAddressCreate
     save_address: bool = False
+    expected_total_paise: int = Field(gt=0)
+
+
+class CheckoutShippingAddressUpdate(BaseModel):
+    shipping_address: CustomerAddressCreate
+    save_address: bool = False
 
 
 class SupportTicketCreate(BaseModel):
@@ -111,10 +117,20 @@ class UserRoleUpdate(BaseModel):
 # --------------------------------------------------
 
 class ProductApprovalUpdate(BaseModel):
-    status: str = Field(
-        min_length=1,
-        max_length=20
-    )
+    status: Literal["approved", "rejected"]
+    expected_revision: int = Field(gt=0)
+    notes: str = Field(default="", max_length=2000)
+
+
+class ReviewSelection(BaseModel):
+    product_id: int = Field(gt=0)
+    expected_revision: int = Field(gt=0)
+
+
+class BulkProductReview(BaseModel):
+    status: Literal["approved", "rejected"]
+    notes: str = Field(default="", max_length=2000)
+    items: list[ReviewSelection] = Field(min_length=1, max_length=50)
 
 class ProductUpdate(BaseModel):
     name: str = Field(min_length=2, max_length=200)

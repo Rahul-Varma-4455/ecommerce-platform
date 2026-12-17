@@ -341,7 +341,7 @@ export async function updateCartItem(productId, quantity) {
   return data
 }
 
-export async function placeOrder(shippingAddress, saveAddress = false) {
+export async function placeOrder(shippingAddress, saveAddress = false, expectedTotalPaise) {
   const token = localStorage.getItem('access_token')
 
   const response = await fetch(`${API_BASE_URL}/orders`, {
@@ -350,7 +350,11 @@ export async function placeOrder(shippingAddress, saveAddress = false) {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ shipping_address: shippingAddress, save_address: saveAddress }),
+    body: JSON.stringify({
+      shipping_address: shippingAddress,
+      save_address: saveAddress,
+      expected_total_paise: expectedTotalPaise,
+    }),
   })
 
   const data = await response.json()
@@ -648,60 +652,31 @@ export async function updateSellerOrderStatus(
   return data
  }
 
- export async function getAdminProducts() {
-  const token = localStorage.getItem('access_token')
-
-  const response = await fetch(
-    `${API_BASE_URL}/admin/products?skip=0&limit=100`,
-    {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  )
-
+async function reviewRequest(path, { params = {}, method = 'GET', body, signal } = {}) {
+  const query = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== '' && value !== null && value !== undefined) query.set(key, value)
+  })
+  const response = await fetch(`${API_BASE_URL}${path}?${query}`, {
+    method, signal,
+    headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}`, 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
   const data = await response.json()
-
   if (!response.ok) {
-    throw new Error(
-      data.detail || 'Failed to load admin products'
-    )
+    const message = Array.isArray(data.detail) ? data.detail.map(item => item.msg).join(', ') : data.detail
+    throw new Error(message || 'The review request failed. Please retry.')
   }
-
   return data
 }
 
-export async function updateProductApproval(
-  productId,
-  approvalStatus
-) {
-  const token = localStorage.getItem('access_token')
-
-  const response = await fetch(
-    `${API_BASE_URL}/admin/products/${productId}/approval`,
-    {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        status: approvalStatus,
-      }),
-    }
-  )
-
-  const data = await response.json()
-
-  if (!response.ok) {
-    throw new Error(
-      data.detail || 'Failed to update product approval'
-    )
-  }
-
-  return data
-}
+export const getAdminProducts = (params, signal) => reviewRequest('/admin/products', { params, signal })
+export const getReviewSellers = (params, signal) => reviewRequest('/admin/reviews/sellers', { params, signal })
+export const getReviewHistory = (params, signal) => reviewRequest('/admin/reviews/history', { params, signal })
+export const getReviewDetails = (id, signal) => reviewRequest(`/admin/reviews/history/${id}`, { signal })
+export const getProductReview = (id, signal) => reviewRequest(`/admin/products/${id}/review`, { signal })
+export const updateProductApproval = (id, body) => reviewRequest(`/admin/products/${id}/approval`, { method: 'PUT', body })
+export const reviewSelectedProducts = (body) => reviewRequest('/admin/reviews/bulk', { method: 'POST', body })
 
 export async function getAdminUsers() {
   const token = localStorage.getItem('access_token')

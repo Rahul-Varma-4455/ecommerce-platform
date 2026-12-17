@@ -3520,6 +3520,8 @@ body {
 .order-progress li.is-complete .order-progress-dot { border-color: #78a98a; background: #e8f3e9; color: #397252; }
 .order-progress-message { display: flex; align-items: center; gap: 9px; margin: 16px 0; border-radius: 10px; padding: 11px 13px; background: #fff6e6; color: #8d692d; font-size: 11px; }
 .order-progress-message span:first-child { font-size: 17px; }
+.seller-order-progress { padding: 0 24px; }
+.seller-order-progress .order-progress li { font-size: 12px; }
 .order-progress-cancelled { background: #fff1ef; color: #a15d56; }
 .support-layout { display: grid; grid-template-columns: minmax(280px, .82fr) minmax(0, 1.18fr); align-items: start; gap: 20px; }
 .support-form, .support-ticket-section { border: 1px solid #e5e9e1; border-radius: 18px; padding: 21px; background: #fffefa; box-shadow: 0 5px 20px rgba(26, 53, 43, .035); }

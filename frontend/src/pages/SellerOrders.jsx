@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import OrderProgress from '../components/OrderProgress'
 import {
   getSellerOrders,
   updateSellerOrderStatus,
@@ -117,6 +118,7 @@ function SellerOrders() {
               }
               onStatusUpdate={handleStatusUpdate}
               onCancelOrder={handleCancelOrder}
+              canCancel={order.can_cancel}
             />
           ))}
 
@@ -151,6 +153,7 @@ function groupOrders(orderRows) {
         customer: row.customer,
         status: row.order_status,
         shipping_address: row.shipping_address,
+        can_cancel: row.can_cancel,
         items: [],
         total_amount: 0,
       })
@@ -194,6 +197,7 @@ function SellerOrderCard({
   updating,
   onStatusUpdate,
   onCancelOrder,
+  canCancel,
 }) {
   return (
     <div className="seller-order-card">
@@ -221,6 +225,10 @@ function SellerOrderCard({
 
         </span>
 
+      </div>
+
+      <div className="seller-order-progress">
+        <OrderProgress status={order.status} audience="seller" />
       </div>
 
       {order.shipping_address && !['payment_pending', 'cancelled'].includes(order.status) && (
@@ -280,7 +288,8 @@ function SellerOrderCard({
           orderId={order.order_id}
           updating={updating}
           onStatusUpdate={onStatusUpdate}
-           onCancelOrder={onCancelOrder}
+          onCancelOrder={onCancelOrder}
+          canCancel={canCancel}
         />
 
       </div>
@@ -296,6 +305,7 @@ function StatusActions({
   updating,
   onStatusUpdate,
   onCancelOrder,
+  canCancel,
 }) {
   if (status === 'payment_pending') {
     return (
@@ -311,17 +321,17 @@ function StatusActions({
           </span>
         </div>
 
-        <button
-          className="danger-button"
-          disabled={updating}
-          onClick={() =>
-            onCancelOrder(orderId)
-          }
-        >
-          {updating
-            ? 'Cancelling...'
-            : 'Cancel Order'}
-        </button>
+        {canCancel ? (
+          <button
+            className="danger-button"
+            disabled={updating}
+            onClick={() => onCancelOrder(orderId)}
+          >
+            {updating ? 'Cancelling...' : 'Cancel Order'}
+          </button>
+        ) : (
+          <span>The customer can cancel this unpaid multi-seller order.</span>
+        )}
 
       </div>
     )

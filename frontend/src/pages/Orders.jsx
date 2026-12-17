@@ -1,29 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import OrderProgress from '../components/OrderProgress'
 import { getMyOrders,cancelMyOrder, } from '../services/api'
-
-const ORDER_STAGES = ['placed', 'confirmed', 'shipped', 'delivered']
-
-function OrderProgress({ status }) {
-  if (status === 'payment_pending') {
-    return <div className="order-progress-message"><span aria-hidden="true">◷</span><span>Payment is pending. Complete payment to start processing this order.</span></div>
-  }
-  if (status === 'cancelled') {
-    return <div className="order-progress-message order-progress-cancelled"><span aria-hidden="true">×</span><span>This order was cancelled.</span></div>
-  }
-  const currentIndex = ORDER_STAGES.indexOf(status)
-  if (currentIndex < 0) return null
-  return (
-    <ol className="order-progress" aria-label={`Order progress: ${status}`}>
-      {ORDER_STAGES.map((stage, index) => (
-        <li className={index <= currentIndex ? 'is-complete' : ''} key={stage}>
-          <span className="order-progress-dot" aria-hidden="true">{index < currentIndex ? '✓' : index + 1}</span>
-          <span>{stage}</span>
-        </li>
-      ))}
-    </ol>
-  )
-}
 
 function Orders() {
   const [orders, setOrders] = useState([])
@@ -184,6 +162,9 @@ function Orders() {
                       {' × '}
                       {item.quantity}
                     </p>
+                    <small className="order-item-fulfillment-status">
+                      Fulfillment: {item.fulfillment_status?.replaceAll('_', ' ') || 'unknown'}
+                    </small>
                   </div>
 
                   <strong>

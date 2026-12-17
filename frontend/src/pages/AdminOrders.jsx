@@ -46,7 +46,7 @@ function AdminOrders() {
                 <div><span className="customer-eyebrow">ORDER #{order.order_id}</span><h2>{order.customer_name}</h2><p>{order.customer_email}</p></div>
                 <div className="admin-order-badges"><span className={`order-status status-${order.status}`}>{order.status.replaceAll('_', ' ')}</span><span className={`customer-order-status-badge payment-${order.payment_status}`}>Payment: {order.payment_status.replaceAll('_', ' ')}</span></div>
               </div>
-              <div className="admin-order-lines">{order.items.map((item, index) => <div className="admin-order-line" key={`${order.order_id}-${index}`}><span>{item.product_name} <small>× {item.quantity}</small></span><strong>₹{Number(item.subtotal).toLocaleString('en-IN')}</strong></div>)}</div>
+              <div className="admin-order-lines">{order.items.map((item, index) => <div className="admin-order-line" key={`${order.order_id}-${index}`}><span>{item.product_name} <small>× {item.quantity} · {item.seller_name} · {item.fulfillment_status?.replaceAll('_', ' ') || 'unknown'}</small></span><strong>₹{Number(item.subtotal).toLocaleString('en-IN')}</strong></div>)}</div>
               <footer className="admin-order-footer"><span>{order.created_at ? new Date(order.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Date unavailable'}</span><strong>Total ₹{Number(order.total_amount).toLocaleString('en-IN')}</strong></footer>
             </article>
           ))}
